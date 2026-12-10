@@ -468,11 +468,15 @@ class InMemoryDatabase {
       },
     ];
 
+    // Individually granted the ability to edit any task's due date and to backdate it.
+    const DATE_EDIT_USER_IDS = new Set(['usr-hemant-001', 'usr-charuta-011', 'usr-yash-067']);
+
     for (const emp of rawEmployees) {
       const u: User = {
         ...emp,
         password_hash: makePasswordHash(emp.name),
         is_active: true,
+        can_edit_task_dates: DATE_EDIT_USER_IDS.has(emp.id),
         last_login_at: new Date(),
         created_at: new Date(emp.date_of_joining),
         updated_at: new Date(),
@@ -496,6 +500,7 @@ class InMemoryDatabase {
       hierarchy_level: 0,
       manager_id: null,
       is_active: true,
+      can_edit_task_dates: true, // Hemant's legacy admin alias — same date-edit access.
       last_login_at: new Date(),
       created_at: new Date(),
       updated_at: new Date(),

@@ -60,6 +60,9 @@ export interface User {
   date_of_joining?: string | null;
   is_active: boolean;
   must_change_password?: boolean;
+  // When true, this user may change the due date of ANY task (not only ones they created) and
+  // may set a date in the past. Granted individually to specific people. Default/undefined = no.
+  can_edit_task_dates?: boolean;
   last_login_at?: Date | string | null;
   created_at?: Date | string;
   updated_at?: Date | string;

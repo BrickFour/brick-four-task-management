@@ -1472,6 +1472,54 @@ export function TaskDetailPage() {
               })()}
             </div>
 
+            {/* Due Date — editable by the assigner, or users granted date-edit access */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">Due Date</label>
+              {(() => {
+                const actorRole = currentUser ? getTaskActorRole(currentUser, task) : 'OTHER';
+                const mayEditDates =
+                  actorRole === 'ASSIGNER' || Boolean((currentUser as any)?.can_edit_task_dates);
+                if (!mayEditDates) {
+                  return (
+                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-700">
+                        {task.due_date ? new Date(task.due_date).toLocaleDateString() : 'No due date'}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-medium">Assigner editable only</span>
+                    </div>
+                  );
+                }
+                const inputValue = task.due_date
+                  ? (() => {
+                      const d = new Date(task.due_date);
+                      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+                        d.getDate()
+                      ).padStart(2, '0')}`;
+                    })()
+                  : '';
+                return (
+                  <input
+                    type="date"
+                    value={inputValue}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (!v) {
+                        updateTaskMutation.mutate({ due_date: null });
+                        return;
+                      }
+                      const [y, m, d] = v.split('-').map(Number);
+                      const prev = task.due_date ? new Date(task.due_date) : null;
+                      const hh = prev ? prev.getHours() : 18;
+                      const mm = prev ? prev.getMinutes() : 0;
+                      const dt = new Date(y, m - 1, d, hh, mm, 0, 0);
+                      updateTaskMutation.mutate({ due_date: dt.toISOString() });
+                    }}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-indigo-500"
+                  />
+                );
+              })()}
+            </div>
+
             {/* Three-Tier Progress Engine Component */}
             <TaskProgressBar
               progress={task.progress_percent || 0}

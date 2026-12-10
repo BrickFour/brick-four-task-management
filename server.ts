@@ -798,13 +798,18 @@ export function createApp() {
     // Upstream monitors (e.g. the requesting head) can view & comment; only the assignee can
     // update their own progress; only the assigner can edit title/description/due date/assignee.
     const editorRole = getTaskActorRole(currentUser, task);
+    // Individually granted (see can_edit_task_dates): may change the due date of ANY task and
+    // may set it in the past. It does NOT grant editing title/description/assignee of others' tasks.
+    const canEditDates = Boolean((currentUser as any).can_edit_task_dates);
     if (editorRole === 'OTHER' && progress_percent !== undefined) {
       return next(AppError.forbidden('Only the assigner or assignee can edit this task'));
     }
-    if (
-      editorRole !== 'ASSIGNER' &&
-      (title !== undefined || due_date !== undefined || assigned_to_id !== undefined || description !== undefined)
-    ) {
+    const editsAssignerOnlyFields =
+      title !== undefined ||
+      assigned_to_id !== undefined ||
+      description !== undefined ||
+      (due_date !== undefined && !canEditDates);
+    if (editorRole !== 'ASSIGNER' && editsAssignerOnlyFields) {
       return next(AppError.forbidden('Only the task assigner can change the title, description, due date or assignee'));
     }
     // Same backstop as task creation: a deadline can't be moved into the past. Only a CHANGED
@@ -819,7 +824,8 @@ export function createApp() {
       normalizedDueDate = new Date(dueMs).toISOString();
       const currentMs = task.due_date ? new Date(task.due_date).getTime() : NaN;
       const BACKDATE_GRACE_MS = 5 * 60 * 1000;
-      if (dueMs !== currentMs && dueMs < Date.now() - BACKDATE_GRACE_MS) {
+      // Users granted can_edit_task_dates are allowed to backdate; everyone else is not.
+      if (!canEditDates && dueMs !== currentMs && dueMs < Date.now() - BACKDATE_GRACE_MS) {
         return next(AppError.badRequest('Due date cannot be in the past'));
       }
     } else if (due_date === '') {
