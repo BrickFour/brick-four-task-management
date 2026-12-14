@@ -91,9 +91,9 @@
   }
 }
 
-/* Avoid sideways page wobble from any element a few px too wide on narrow screens. */
-html,
+/* Note: don't put overflow-x: hidden on html/body — with both set, body becomes its own
+   scroll container and the sticky sidebar/header stop sticking. <main> already clips
+   sideways overflow (overflow-x-hidden in AppLayout). */
 body {
-  overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
 }
