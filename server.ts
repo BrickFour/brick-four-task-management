@@ -13,6 +13,9 @@ import todosRoutes from './src/modules/todos/todos.routes';
 import calendarRoutes from './src/modules/calendar/calendar.routes';
 import assistantRoutes from './src/modules/assistant/assistant.routes';
 import kpiRoutes from './src/modules/kpi/kpi.routes';
+import projectsRoutes, { canSeeProject } from './src/modules/projects/projects.routes';
+import { projectsStore } from './src/db/projectsStore';
+import { setRecurrenceActive, findSeriesRoot } from './src/jobs/recurrence';
 import { calendarStore } from './src/db/calendarStore';
 import { errorHandler } from './src/middleware/errorHandler';
 import { rateLimit } from './src/middleware/rateLimit';
@@ -132,6 +135,7 @@ export function createApp() {
   app.use('/api/v1', calendarRoutes);
   app.use('/api/v1/assistant', rateLimit(15 * 60 * 1000, 60), assistantRoutes);
   app.use('/api/v1/kpi', kpiRoutes);
+  app.use('/api/v1/projects', projectsRoutes);
 
   // Router for Dashboard, Tasks, Notifications, Conversations & Reports
   const apiRouter = express.Router();
@@ -229,6 +233,11 @@ export function createApp() {
       return new Date(t.completed_at) >= weekAgo;
     }).length;
 
+    // Projects visible to this user (admins: every project in the company).
+    const visibleProjects = projectsStore.all().filter((p) => canSeeProject(currentUser, p));
+    const projectsTotal = visibleProjects.length;
+    const projectsActive = visibleProjects.filter((p) => p.status === 'ACTIVE').length;
+
     res.json(
       sendSuccess({
         myOpen,
@@ -236,6 +245,8 @@ export function createApp() {
         overdue,
         awaitingApproval,
         completedThisWeek,
+        projectsTotal,
+        projectsActive,
       })
     );
   };
@@ -331,6 +342,7 @@ export function createApp() {
     return {
       ...task,
       delegated_to,
+      project_name: projectsStore.get(task.project_id)?.name || null,
       assigned_to_department: assigneeUser?.department || null,
       assigned_to_name: assigneeUser ? assigneeUser.name : (task as any).assigned_to_name || task.assigned_to_id,
       created_by_name: creatorUser ? creatorUser.name : (task as any).created_by_name || task.created_by_id,
@@ -363,7 +375,13 @@ export function createApp() {
     // SECURITY: Scope tasks by permission layer
     all = all.filter((t) => canViewTask(currentUser, t, { allUsers, getTask }));
 
-    const { status, priority, assignee_id, search, view, is_overdue, parent_task_id } = req.query;
+    const { status, priority, assignee_id, search, view, is_overdue, parent_task_id, project_id } = req.query;
+
+    if (project_id === 'none') {
+      all = all.filter((t) => !t.project_id);
+    } else if (project_id) {
+      all = all.filter((t) => t.project_id === String(project_id));
+    }
 
     if (parent_task_id) {
       all = all.filter((t) => t.parent_task_id === String(parent_task_id));
@@ -550,6 +568,7 @@ export function createApp() {
       is_recurring,
       recurrence_pattern,
       reminders,
+      project_id,
     } = req.body;
 
     if (!title) {
@@ -583,6 +602,26 @@ export function createApp() {
       }
       return null;
     };
+
+    // Optional Project link: must exist and be visible to the creator.
+    const project = project_id ? projectsStore.get(String(project_id)) : undefined;
+    if (project_id && (!project || !canSeeProject(currentUser, project))) {
+      return next(AppError.badRequest('Selected project was not found'));
+    }
+    // Anyone given work in a project becomes part of that project's team.
+    const addProjectMembers = (userIds: string[]) => {
+      if (!project) return;
+      const missing = userIds.filter((id) => id && !project.member_ids.includes(id));
+      if (missing.length === 0) return;
+      project.member_ids = [...project.member_ids, ...missing];
+      project.updated_at = new Date().toISOString();
+      projectsStore.save(project);
+    };
+
+    const RECURRENCE_PATTERNS = ['DAILY', 'WEEKLY', 'MONTHLY'];
+    const cleanRecurrencePattern = is_recurring
+      ? RECURRENCE_PATTERNS.includes(recurrence_pattern) ? recurrence_pattern : 'DAILY'
+      : null;
 
     // SECURITY: Sanitize rich-text description before storing
     const cleanDescription = sanitizeRichText(description || '');
@@ -625,7 +664,10 @@ export function createApp() {
         due_date: due_date ? new Date(due_date).toISOString() : null,
         progress_percent: 0,
         is_recurring: Boolean(is_recurring),
-        recurrence_pattern: is_recurring ? recurrence_pattern || 'DAILY' : null,
+        recurrence_pattern: cleanRecurrencePattern,
+        recurrence_index: is_recurring ? 0 : undefined,
+        recurrence_active: is_recurring ? true : undefined,
+        project_id: project ? project.id : null,
         submission_count: 0,
         last_submitted_at: null,
         first_submitted_at: null,
@@ -639,6 +681,7 @@ export function createApp() {
 
       tasksStore.tasks.set(projectId, projectTask);
       calendarStore.syncTaskDeadlineEvent(projectTask);
+      addProjectMembers([currentUser.id, ...assignees.map((a) => a.id)]);
 
       assignees.forEach((assignee, idx) => {
         const childId = `tsk-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
@@ -701,7 +744,10 @@ export function createApp() {
       due_date: due_date ? new Date(due_date).toISOString() : null,
       progress_percent: 0,
       is_recurring: Boolean(is_recurring),
-      recurrence_pattern: is_recurring ? recurrence_pattern || 'DAILY' : null,
+      recurrence_pattern: cleanRecurrencePattern,
+      recurrence_index: is_recurring ? 0 : undefined,
+      recurrence_active: is_recurring ? true : undefined,
+      project_id: project ? project.id : null,
       submission_count: 0,
       last_submitted_at: null,
       first_submitted_at: null,
@@ -715,6 +761,7 @@ export function createApp() {
 
     tasksStore.tasks.set(taskId, newTask);
     calendarStore.syncTaskDeadlineEvent(newTask);
+    addProjectMembers([newTask.assigned_to_id]);
     createReminders(taskId, newTask, reminders);
     createLinkedTodo(newTask);
 
@@ -787,7 +834,7 @@ export function createApp() {
       updated_at: new Date(),
     };
 
-    const { status, priority, progress_percent, assigned_to_id, title, description, due_date } = req.body;
+    const { status, priority, progress_percent, assigned_to_id, title, description, due_date, project_id } = req.body;
     const allTasks = Array.from(tasksStore.tasks.values()).filter((t) => !t.is_deleted);
     const allUsers = Array.from(dbStore.users.values());
 
@@ -806,11 +853,19 @@ export function createApp() {
     }
     const editsAssignerOnlyFields =
       title !== undefined ||
+      project_id !== undefined ||
       assigned_to_id !== undefined ||
       description !== undefined ||
       (due_date !== undefined && !canEditDates);
     if (editorRole !== 'ASSIGNER' && editsAssignerOnlyFields) {
-      return next(AppError.forbidden('Only the task assigner can change the title, description, due date or assignee'));
+      return next(AppError.forbidden('Only the task assigner can change the title, description, due date, project or assignee'));
+    }
+    let nextProject: ReturnType<typeof projectsStore.get> = undefined;
+    if (project_id !== undefined && project_id !== null && project_id !== '') {
+      nextProject = projectsStore.get(String(project_id));
+      if (!nextProject || !canSeeProject(currentUser, nextProject)) {
+        return next(AppError.badRequest('Selected project was not found'));
+      }
     }
     // Same backstop as task creation: a deadline can't be moved into the past. Only a CHANGED
     // date is checked, so re-saving an already-overdue task with its existing due date still
@@ -1037,6 +1092,14 @@ export function createApp() {
     if (title !== undefined) task.title = title;
     if (description !== undefined) task.description = sanitizeRichText(description);
     if (normalizedDueDate !== undefined) task.due_date = normalizedDueDate;
+    if (project_id !== undefined) {
+      task.project_id = nextProject ? nextProject.id : null;
+      if (nextProject && !nextProject.member_ids.includes(task.assigned_to_id)) {
+        nextProject.member_ids = [...nextProject.member_ids, task.assigned_to_id];
+        nextProject.updated_at = new Date().toISOString();
+        projectsStore.save(nextProject);
+      }
+    }
 
     task.updated_at = new Date().toISOString();
     tasksStore.tasks.set(task.id, task);
@@ -1064,6 +1127,53 @@ export function createApp() {
 
     const enriched = enrichTaskWithProgressAndChecklist(task);
     res.json(sendSuccess(enriched));
+  });
+
+  // STOP / RESUME A RECURRING TASK SERIES — stopping means no further occurrences are
+  // created; tasks already created are left exactly as they are.
+  apiRouter.patch('/tasks/:id/recurrence', (req, res, next) => {
+    const task = tasksStore.tasks.get(req.params.id);
+    if (!task || task.is_deleted) {
+      return next(AppError.notFound(`Task with ID ${req.params.id} not found`));
+    }
+    const currentUser: User | undefined = req.fullUser || dbStore.users.get(req.user?.id || '');
+    if (!currentUser) return next(AppError.unauthorized('Authentication required'));
+
+    const root = findSeriesRoot(task);
+    if (!root || !root.is_recurring) {
+      return next(AppError.badRequest('This task is not a recurring task'));
+    }
+    // The person who set up the recurrence (the assigner) or an admin may stop/resume it.
+    if (currentUser.role !== 'ADMIN' && root.created_by_id !== currentUser.id) {
+      return next(AppError.forbidden('Only the task assigner or an admin can stop or resume this recurrence'));
+    }
+    const active = Boolean(req.body?.active);
+    const changed = setRecurrenceActive(root, active, currentUser);
+
+    tasksStore.activityLogs.unshift({
+      id: 'act-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+      task_id: task.id,
+      task_title: task.title,
+      user_id: currentUser.id,
+      user_name: currentUser.name,
+      action: active ? 'RECURRENCE_RESUMED' : 'RECURRENCE_STOPPED',
+      field_name: 'recurrence',
+      new_value: active ? `Resumed (${root.recurrence_pattern || 'DAILY'})` : 'Stopped — no further occurrences',
+      created_at: new Date().toISOString(),
+    });
+    if (task.assigned_to_id !== currentUser.id) {
+      notifyUser(
+        task.assigned_to_id,
+        active ? 'Recurring Task Resumed' : 'Recurring Task Stopped',
+        active
+          ? `${currentUser.name} resumed the recurring task "${task.title}".`
+          : `${currentUser.name} stopped the recurring task "${task.title}". No new occurrences will be created.`,
+        'STATUS_CHANGED',
+        task.id
+      );
+    }
+
+    res.json(sendSuccess({ ...enrichTaskWithProgressAndChecklist(tasksStore.tasks.get(task.id)!), updated_count: changed }));
   });
 
   // TASK CHECKLIST ENDPOINTS
@@ -1375,6 +1485,7 @@ export function createApp() {
       due_date: due_date || parentTask.due_date,
       progress_percent: 0,
       is_recurring: false,
+      project_id: parentTask.project_id || null,
       submission_count: 0,
       last_submitted_at: null,
       first_submitted_at: null,
@@ -1388,6 +1499,12 @@ export function createApp() {
 
     tasksStore.tasks.set(newTaskId, subtask);
     calendarStore.syncTaskDeadlineEvent(subtask);
+    const parentProject = projectsStore.get(subtask.project_id);
+    if (parentProject && !parentProject.member_ids.includes(subordinate.id)) {
+      parentProject.member_ids = [...parentProject.member_ids, subordinate.id];
+      parentProject.updated_at = new Date().toISOString();
+      projectsStore.save(parentProject);
+    }
 
     // Recalculate & propagate progress upward since parentTask now has subtasks (Tier 3)
     const allTasks = Array.from(tasksStore.tasks.values()).filter((t) => !t.is_deleted);

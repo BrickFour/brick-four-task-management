@@ -19,6 +19,7 @@ import {
   ChevronRight,
   Layers,
   Paperclip,
+  FolderKanban,
 } from 'lucide-react';
 import {
   BarChart,
@@ -44,6 +45,8 @@ interface KPIResponse {
   overdue: number;
   awaitingApproval: number;
   completedThisWeek: number;
+  projectsTotal?: number;
+  projectsActive?: number;
 }
 
 interface TeamLoadItem {
@@ -75,6 +78,8 @@ export function Dashboard() {
   const user = useAuthStore((state) => state.user);
   const { is_leaf_node } = useCapabilities();
   const isManagerOrAdmin = ['ADMIN', 'DEPT_HEAD', 'TEAM_LEAD'].includes(user?.role || '');
+  // The company-wide Projects count card is for the admin (Hemant Sir).
+  const showProjectsCard = user?.role === 'ADMIN';
 
   // 1. Fetch Dashboard KPIs
   const { data: kpiData, isLoading: isLoadingKPIs } = useQuery<KPIResponse>({
@@ -217,7 +222,7 @@ export function Dashboard() {
       </div>
 
       {/* KPI Cards (5 Cards) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className={`grid grid-cols-2 sm:grid-cols-3 ${showProjectsCard ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3 sm:gap-4`}>
         {/* KPI 1: My Open */}
         <div className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
@@ -283,7 +288,7 @@ export function Dashboard() {
         </div>
 
         {/* KPI 5: Completed This Week */}
-        <div className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between col-span-2 sm:col-span-1">
+        <div className={`p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between ${showProjectsCard ? '' : 'col-span-2 sm:col-span-1'}`}>
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Completed (Week)</span>
             <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100">
@@ -297,6 +302,28 @@ export function Dashboard() {
             </p>
           </div>
         </div>
+        {/* KPI 6 (Admin): Projects */}
+        {showProjectsCard && (
+          <Link
+            to="/projects"
+            className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between hover:border-indigo-300 hover:shadow-md transition-all"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">Projects</span>
+              <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100">
+                <FolderKanban size={18} />
+              </div>
+            </div>
+            <div className="mt-4">
+              <h3 className="text-2xl font-black text-indigo-900">
+                {isLoadingKPIs ? '...' : kpiData?.projectsTotal ?? 0}
+              </h3>
+              <p className="text-[11px] text-indigo-700 font-medium mt-1">
+                {isLoadingKPIs ? 'Loading' : `${kpiData?.projectsActive ?? 0} active`}
+              </p>
+            </div>
+          </Link>
+        )}
       </div>
 
       {/* Mini Calendar Widget */}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CheckSquare,
@@ -22,6 +22,8 @@ import {
   ShieldAlert,
   Paperclip,
   GitBranch,
+  FolderKanban,
+  Repeat,
 } from 'lucide-react';
 
 import { apiClient } from '../api/client';
@@ -32,6 +34,7 @@ import { useCapabilities } from '../hooks/useCapabilities';
 import { getTaskActorRole } from '../permissions';
 import { getAllowedNextStatuses, validateTransition } from '../taskStateMachine';
 import { showToast } from '../store/toastStore';
+import { useProjects } from '../hooks/useProjects';
 
 type ViewMode = 'list' | 'board' | 'calendar';
 
@@ -42,6 +45,7 @@ interface TasksResponse {
 
 export function TasksPage() {
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const currentUser = useAuthStore((state) => state.user);
   const { is_leaf_node } = useCapabilities();
@@ -55,7 +59,18 @@ export function TasksPage() {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [priorityFilter, setPriorityFilter] = useState<string>('ALL');
   const [assigneeFilter, setAssigneeFilter] = useState<string>('');
-  const [viewScope, setViewScope] = useState<'assigned_by_me' | 'my' | 'all'>('my');
+  // Project filter: '' = all projects, 'none' = tasks without a project, else a project id.
+  // Kept in the URL (?project=...) so the Projects page can link straight to a project's tasks.
+  const projectFilter = searchParams.get('project') || '';
+  const setProjectFilter = (value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set('project', value);
+    else next.delete('project');
+    setSearchParams(next, { replace: true });
+  };
+  // Opening a project's tasks shows everything in it you can see, not only your own.
+  const [viewScope, setViewScope] = useState<'assigned_by_me' | 'my' | 'all'>(projectFilter ? 'all' : 'my');
+  const { projects } = useProjects();
 
   // Fetch Users for Assignee dropdown
   const { data: usersData } = useQuery<{ users: User[] }>({
@@ -87,10 +102,11 @@ export function TasksPage() {
 
   // Fetch Tasks with filters
   const { data: tasksData, isLoading, isError } = useQuery<TasksResponse>({
-    queryKey: ['tasks', { search, statusFilter, priorityFilter, assigneeFilter, viewScope }],
+    queryKey: ['tasks', { search, statusFilter, priorityFilter, assigneeFilter, viewScope, projectFilter }],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (search) params.append('search', search);
+      if (projectFilter) params.append('project_id', projectFilter);
       if (statusFilter !== 'ALL') params.append('status', statusFilter);
       if (priorityFilter !== 'ALL') params.append('priority', priorityFilter);
       if (assigneeFilter) params.append('assignee_id', assigneeFilter);
@@ -118,7 +134,7 @@ export function TasksPage() {
     },
     onMutate: async ({ id, updates }) => {
       await queryClient.cancelQueries({ queryKey: ['tasks'] });
-      const previousData = queryClient.getQueryData(['tasks', { search, statusFilter, priorityFilter, assigneeFilter, viewScope }]);
+      const previousData = queryClient.getQueryData(['tasks', { search, statusFilter, priorityFilter, assigneeFilter, viewScope, projectFilter }]);
 
       queryClient.setQueriesData({ queryKey: ['tasks'] }, (old: any) => {
         if (!old) return old;
@@ -134,7 +150,7 @@ export function TasksPage() {
     onError: (err: any, _variables, context) => {
       if (context?.previousData) {
         queryClient.setQueryData(
-          ['tasks', { search, statusFilter, priorityFilter, assigneeFilter, viewScope }],
+          ['tasks', { search, statusFilter, priorityFilter, assigneeFilter, viewScope, projectFilter }],
           context.previousData
         );
       }
@@ -244,7 +260,7 @@ export function TasksPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {/* View Mode Switcher */}
           <div className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
             <button
@@ -291,7 +307,7 @@ export function TasksPage() {
       <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Scope presets: 1st Assigned to Me (default), 2nd Assigned/Created by Me, 3rd All Company Tasks */}
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl w-fit">
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl w-full sm:w-fit overflow-x-auto [&>button]:whitespace-nowrap">
             <button
               onClick={() => setViewScope('my')}
               className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all ${
@@ -319,7 +335,7 @@ export function TasksPage() {
           </div>
 
           {/* Search box */}
-          <div className="relative flex-1 max-w-md">
+          <div className="relative flex-1 md:max-w-md">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -344,6 +360,30 @@ export function TasksPage() {
           <div className="flex items-center gap-1.5 text-slate-500 font-medium">
             <Filter size={14} />
             <span>Filters:</span>
+          </div>
+
+          {/* Project Filter */}
+          <div className="flex items-center gap-1.5 w-full sm:w-auto">
+            <FolderKanban size={14} className="text-indigo-500 shrink-0" />
+            <select
+              value={projectFilter}
+              onChange={(e) => {
+                setProjectFilter(e.target.value);
+                if (e.target.value && viewScope === 'my') setViewScope('all');
+              }}
+              className={`flex-1 sm:flex-none px-3 py-1.5 border rounded-xl font-semibold focus:outline-none focus:border-indigo-500 sm:max-w-[220px] ${
+                projectFilter ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-slate-50 border-slate-200 text-slate-700'
+              }`}
+            >
+              <option value="">All Projects</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.status !== 'ACTIVE' ? ` (${p.status === 'ON_HOLD' ? 'On Hold' : 'Completed'})` : ''}
+                </option>
+              ))}
+              <option value="none">No Project</option>
+            </select>
           </div>
 
           {/* Status Filter */}
@@ -404,9 +444,10 @@ export function TasksPage() {
           )}
 
           {/* Clear Filters button */}
-          {(statusFilter !== 'ALL' || priorityFilter !== 'ALL' || assigneeFilter || search || viewScope !== 'my') && (
+          {(statusFilter !== 'ALL' || priorityFilter !== 'ALL' || assigneeFilter || search || viewScope !== 'my' || projectFilter) && (
             <button
               onClick={() => {
+                setProjectFilter('');
                 setStatusFilter('ALL');
                 setPriorityFilter('ALL');
                 setAssigneeFilter('');
@@ -477,11 +518,32 @@ export function TasksPage() {
                     <h3 className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-1.5">
                       {t.task_type === 'PROJECT' && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold uppercase bg-purple-100 text-purple-700 rounded shrink-0">
-                          <Layers size={10} /> Project
+                          <Layers size={10} /> Group
                         </span>
                       )}
                       <span>{t.title}</span>
                     </h3>
+                    {(t.project_name || t.is_recurring) && (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {t.project_name && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100 rounded-md">
+                            <FolderKanban size={10} /> {t.project_name}
+                          </span>
+                        )}
+                        {t.is_recurring && (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-md border ${
+                              t.recurrence_active === false
+                                ? 'bg-slate-100 text-slate-500 border-slate-200'
+                                : 'bg-teal-50 text-teal-700 border-teal-100'
+                            }`}
+                          >
+                            <Repeat size={10} />
+                            {t.recurrence_active === false ? 'Recurrence stopped' : (t.recurrence_pattern || 'Recurring').toLowerCase()}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {t.description && (
                       <p className="text-xs text-slate-500 line-clamp-1 max-w-2xl">{t.description}</p>
@@ -517,7 +579,7 @@ export function TasksPage() {
                   </div>
 
                   {/* Progress & Quick Actions */}
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 min-w-[240px] justify-end">
+                  <div className="flex flex-row items-center gap-4 md:min-w-[240px] justify-between md:justify-end">
                     <div className="w-36 space-y-1">
                       <div className="flex justify-between text-[11px] text-slate-600 font-semibold">
                         <span>Progress</span>
@@ -643,7 +705,7 @@ export function TasksPage() {
                     });
                   }
                 }}
-                className={`rounded-2xl p-4 border ${col.color} ${col.bg} flex flex-col min-h-[500px] shadow-xs`}
+                className={`rounded-2xl p-4 border ${col.color} ${col.bg} flex flex-col min-h-[140px] md:min-h-[500px] shadow-xs`}
               >
                 <div className="flex items-center justify-between pb-3 border-b border-slate-200/60 mb-3">
                   <h3 className="text-xs font-bold uppercase tracking-wider">{col.title}</h3>
@@ -696,11 +758,16 @@ export function TasksPage() {
                         <h4 className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition-colors leading-snug flex items-center gap-1.5">
                           {t.task_type === 'PROJECT' && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold uppercase bg-purple-100 text-purple-700 rounded shrink-0">
-                              <Layers size={10} /> Project
+                              <Layers size={10} /> Group
                             </span>
                           )}
                           <span>{t.title}</span>
                         </h4>
+                        {t.project_name && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100 rounded">
+                            <FolderKanban size={9} /> {t.project_name}
+                          </span>
+                        )}
 
                         <div className="space-y-1 pt-1 border-t border-slate-100">
                           <div className="flex justify-between text-[10px] text-slate-500 font-medium">
@@ -815,14 +882,14 @@ export function TasksPage() {
                   <h4 className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-1.5">
                     {t.task_type === 'PROJECT' && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold uppercase bg-purple-100 text-purple-700 rounded shrink-0">
-                        <Layers size={10} /> Project
+                        <Layers size={10} /> Group
                       </span>
                     )}
                     <span>{t.title}</span>
                   </h4>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                    <span>Assignee: {t.assigned_to_id}</span>
+                    <span className="truncate pr-2">Assignee: {getUserName(t.assigned_to_id, t.assigned_to_name)}</span>
                     <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold border ${getStatusBadge(t.status)}`}>
                       {t.status.replace('_', ' ')}
                     </span>
@@ -888,7 +955,11 @@ export function TasksPage() {
       )}
 
       {/* Create Task Modal */}
-      <CreateTaskModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
+      <CreateTaskModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        defaultProjectId={projectFilter && projectFilter !== 'none' ? projectFilter : ''}
+      />
     </div>
   );
 }

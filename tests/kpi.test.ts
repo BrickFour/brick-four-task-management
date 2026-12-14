@@ -107,15 +107,18 @@ describe('KRA/KPI - Compliance Dashboard integration', () => {
     expect(ids).toContain('usr-dwarka-008');
     expect(ids).toContain('usr-archana-005'); // direct report
     expect(ids).toContain('usr-vikas-026'); // team lead
-    expect(ids).toContain('usr-darshana-073'); // team lead's report (indirect)
+    expect(ids).not.toContain('usr-darshana-073'); // reports to Rahul (another head) now
     expect(ids).not.toContain('usr-sanghshil-019'); // peer head
     expect(ids).not.toContain('usr-hemant-001'); // their manager
     expect(data.unmatched_owners).toBeUndefined();
   });
 
   it('shows a team lead only their own subtree, and an executive only themselves', async () => {
-    const lead = await scorecardsAs('usr-vikas-026');
-    expect(lead.employees.map((e: any) => e.user.id).sort()).toEqual(['usr-darshana-073', 'usr-vikas-026']);
+    const lead = await scorecardsAs('usr-jyotsana-012');
+    expect(lead.employees.map((e: any) => e.user.id).sort()).toEqual(['usr-akshay-003', 'usr-jyotsana-012']);
+
+    const head = await scorecardsAs('usr-rahul-072');
+    expect(head.employees.map((e: any) => e.user.id).sort()).toEqual(['usr-darshana-073', 'usr-rahul-072']);
 
     const exec = await scorecardsAs('usr-archana-005');
     expect(exec.employees.map((e: any) => e.user.id)).toEqual(['usr-archana-005']);

@@ -21,6 +21,8 @@ import {
   Calendar as CalendarIcon,
   Target,
   Settings,
+  FolderKanban,
+  MoreHorizontal,
 } from 'lucide-react';
 
 import { useAuthStore } from '../store/authStore';
@@ -41,6 +43,7 @@ export function AppLayout() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [msgOpen, setMsgOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
 
@@ -125,6 +128,7 @@ export function AppLayout() {
     { label: 'Org Chart', path: '/org-chart', icon: GitFork, roles: ['ADMIN', 'DEPT_HEAD', 'TEAM_LEAD', 'EXECUTIVE'] },
     { label: 'Team', path: '/team', icon: Users, roles: ['ADMIN'] },
     { label: 'Tasks', path: '/tasks', icon: CheckSquare, roles: ['ADMIN', 'DEPT_HEAD', 'TEAM_LEAD', 'EXECUTIVE'] },
+    { label: 'Projects', path: '/projects', icon: FolderKanban, roles: ['ADMIN', 'DEPT_HEAD', 'TEAM_LEAD', 'EXECUTIVE'] },
     { label: 'To-Do', path: '/todos', icon: ListTodo, roles: ['ADMIN', 'DEPT_HEAD', 'TEAM_LEAD', 'EXECUTIVE'] },
     { label: 'Messages', path: '/messages', icon: MessageSquare, roles: ['ADMIN', 'DEPT_HEAD', 'TEAM_LEAD', 'EXECUTIVE'] },
     { label: 'KRA & KPI', path: '/kpi', icon: Target, roles: ['ADMIN', 'DEPT_HEAD', 'TEAM_LEAD', 'EXECUTIVE'] },
@@ -136,6 +140,21 @@ export function AppLayout() {
     if ((item.path === '/team' || item.path === '/team-workload') && is_leaf_node) return false;
     return true;
   });
+
+  // Highlights a section for its sub-pages too (e.g. Tasks while viewing /tasks/123).
+  const isNavActive = (path: string) =>
+    path === '/' ? location.pathname === '/' : location.pathname === path || location.pathname.startsWith(path + '/');
+
+  // Phones: the bottom bar holds the four most-used sections; everything else is under "More".
+  const MOBILE_PRIMARY_PATHS = ['/', '/tasks', '/todos', '/messages'];
+  const mobilePrimaryItems = filteredNavItems.filter((i) => MOBILE_PRIMARY_PATHS.includes(i.path));
+  const mobileMoreItems = filteredNavItems.filter((i) => !MOBILE_PRIMARY_PATHS.includes(i.path));
+  const moreIsActive = mobileMoreItems.some((i) => isNavActive(i.path));
+
+  // Close the "More" sheet whenever the route changes.
+  useEffect(() => {
+    setMobileMoreOpen(false);
+  }, [location.pathname]);
 
   const roleBadgeStyles: Record<Role, string> = {
     ADMIN: 'bg-purple-100 text-purple-800 border-purple-200',
@@ -201,7 +220,7 @@ export function AppLayout() {
         {/* Navigation Items */}
         <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
           {filteredNavItems.map((item) => {
-            const isActive = location.pathname === item.path;
+            const isActive = isNavActive(item.path);
             const Icon = item.icon;
             return (
               <Link
@@ -236,14 +255,14 @@ export function AppLayout() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Header */}
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20 shadow-xs">
+        <header className="h-16 bg-white border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20 shadow-xs">
           {/* Global Search Bar */}
           <div className="relative flex-1 max-w-md">
             <div className="relative flex items-center">
               <Search size={18} className="absolute left-3 text-slate-400 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Search staff, roles, departments..."
+                placeholder="Search staff, tasks..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onFocus={() => setSearchFocused(true)}
@@ -352,7 +371,7 @@ export function AppLayout() {
 
               {/* Messages Modal Popover */}
               {msgOpen && (
-                <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
+                <div className="fixed left-2 right-2 top-[4.5rem] sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-80 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-100 mb-2">
                     <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Conversations</h3>
                     <button
@@ -424,7 +443,7 @@ export function AppLayout() {
 
               {/* Notifications Popover */}
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
+                <div className="fixed left-2 right-2 top-[4.5rem] sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-100 mb-2">
                     <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Notifications</h3>
                     <button
@@ -494,7 +513,7 @@ export function AppLayout() {
               </button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
+                <div className="fixed left-2 right-2 top-[4.5rem] sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-72 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
                   {/* User Profile Summary */}
                   <div className="pb-3 border-b border-slate-100 mb-3">
                     <p className="text-xs font-bold text-slate-900">{user?.name}</p>
@@ -525,7 +544,7 @@ export function AppLayout() {
         </header>
 
         {/* Page Outlet */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 mb-16 md:mb-0">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6 md:p-8 pb-36 md:pb-8">
           <Outlet />
         </main>
 
@@ -533,25 +552,87 @@ export function AppLayout() {
         <AdminAssistant />
       </div>
 
-      {/* Mobile Bottom Navigation (< 768px) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-slate-900 text-white border-t border-slate-800 flex items-center justify-around py-2 z-40 shadow-lg">
-        {filteredNavItems.map((item) => {
-          const isActive = location.pathname === item.path;
+      {/* Mobile Bottom Navigation (< 768px): 4 main sections + "More" sheet for the rest */}
+      <nav
+        className="md:hidden fixed bottom-0 left-0 right-0 bg-slate-900 text-white border-t border-slate-800 grid grid-cols-5 z-[42] shadow-lg"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        {mobilePrimaryItems.map((item) => {
+          const isActive = isNavActive(item.path);
           const Icon = item.icon;
+          const badge = item.path === '/messages' ? unreadMsgCount : 0;
           return (
             <Link
               key={item.path}
               to={item.path}
-              className={`flex flex-col items-center gap-1 px-3 py-1 text-[10px] font-medium transition-colors ${
-                isActive ? 'text-indigo-400' : 'text-slate-400 hover:text-white'
+              className={`relative flex flex-col items-center justify-center gap-1 py-2.5 min-h-[56px] text-[11px] font-medium transition-colors ${
+                isActive ? 'text-indigo-400' : 'text-slate-400 active:text-white'
               }`}
             >
-              <Icon size={18} />
-              <span>{item.label}</span>
+              <Icon size={20} />
+              <span className="truncate max-w-full px-1">{item.label}</span>
+              {badge > 0 && (
+                <span className="absolute top-1.5 left-1/2 ml-1.5 min-w-4 h-4 px-1 bg-indigo-600 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                  {badge > 9 ? '9+' : badge}
+                </span>
+              )}
             </Link>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setMobileMoreOpen((v) => !v)}
+          className={`flex flex-col items-center justify-center gap-1 py-2.5 min-h-[56px] text-[11px] font-medium transition-colors ${
+            mobileMoreOpen || moreIsActive ? 'text-indigo-400' : 'text-slate-400 active:text-white'
+          }`}
+          aria-expanded={mobileMoreOpen}
+        >
+          <MoreHorizontal size={20} />
+          <span>More</span>
+        </button>
       </nav>
+
+      {/* Mobile "More" sheet */}
+      {mobileMoreOpen && (
+        <div className="md:hidden fixed inset-0 z-[41]" onClick={() => setMobileMoreOpen(false)}>
+          <div className="absolute inset-0 bg-slate-900/50" />
+          <div
+            className="absolute left-0 right-0 bg-white rounded-t-3xl shadow-2xl p-4 pb-5"
+            style={{ bottom: 'calc(56px + env(safe-area-inset-bottom))' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-4" />
+            <div className="grid grid-cols-3 gap-2">
+              {mobileMoreItems.map((item) => {
+                const isActive = isNavActive(item.path);
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.path}
+                    to={item.path}
+                    className={`flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border text-xs font-semibold text-center ${
+                      isActive
+                        ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
+                        : 'bg-slate-50 border-slate-100 text-slate-700 active:bg-slate-100'
+                    }`}
+                  >
+                    <Icon size={20} />
+                    <span className="leading-tight">{item.label}</span>
+                  </Link>
+                );
+              })}
+              <button
+                type="button"
+                onClick={logout}
+                className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border bg-red-50 border-red-100 text-red-600 text-xs font-semibold"
+              >
+                <LogOut size={20} />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* First login with a temporary/reset password — blocks the rest of the app until
           a new password is set, and can't be dismissed. */}

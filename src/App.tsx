@@ -17,6 +17,7 @@ import { TodosPage } from './pages/TodosPage';
 import { TeamWorkload } from './pages/TeamWorkload';
 import { CalendarPage } from './pages/CalendarPage';
 import { KpiPage } from './pages/KpiPage';
+import { ProjectsPage } from './pages/ProjectsPage';
 import { Settings } from './pages/Settings';
 import { ProtectedRoute, RoleRoute } from './components/RouteGuards';
 import { ToastContainer } from './components/ToastContainer';
@@ -54,6 +55,7 @@ export default function App() {
                 />
                 <Route path="/tasks" element={<TasksPage />} />
                 <Route path="/tasks/:id" element={<TaskDetailPage />} />
+                <Route path="/projects" element={<ProjectsPage />} />
                 <Route path="/team-workload" element={<TeamWorkload />} />
                 <Route path="/calendar" element={<CalendarPage />} />
                 <Route path="/todos" element={<TodosPage />} />

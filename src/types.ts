@@ -119,6 +119,18 @@ export interface Task {
   is_manual_progress?: boolean;
   is_recurring: boolean;
   recurrence_id?: string | null;
+  recurrence_pattern?: RecurrenceFrequency | null;
+  /** Id of the first task in a recurring series; absent on the first occurrence itself. */
+  recurrence_series_id?: string | null;
+  /** 0 for the first occurrence, then 1, 2, ... for each auto-created repeat. */
+  recurrence_index?: number;
+  /** false once someone stops the series; no further occurrences are created. */
+  recurrence_active?: boolean;
+  recurrence_stopped_at?: string | null;
+  recurrence_stopped_by_id?: string | null;
+  /** Optional link to a Project (see Project below). */
+  project_id?: string | null;
+  project_name?: string | null;
   submission_count: number;
   last_submitted_at: string | null;
   first_submitted_at: string | null;
@@ -137,6 +149,35 @@ export interface Task {
   checklist?: TaskChecklistItem[];
   assigned_to_department?: string | null;
   delegated_to?: TaskDelegationEntry[];
+}
+
+export type ProjectStatus = 'ACTIVE' | 'ON_HOLD' | 'COMPLETED';
+
+/** A named body of work that groups tasks and has its own team of employees. */
+export interface Project {
+  id: string;
+  name: string;
+  description?: string | null;
+  status: ProjectStatus;
+  member_ids: string[];
+  created_by_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectTaskStats {
+  total: number;
+  open: number;
+  completed: number;
+  overdue: number;
+  progress_percent: number;
+}
+
+export interface ProjectWithStats extends Project {
+  created_by_name: string;
+  members: Array<{ id: string; name: string; designation: string; department: string }>;
+  stats: ProjectTaskStats;
+  can_manage: boolean;
 }
 
 /** One downstream hand-off of a task (any depth), used to show who is actually working on it. */

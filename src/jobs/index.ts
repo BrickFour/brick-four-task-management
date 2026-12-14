@@ -8,6 +8,11 @@ import { persistReminder } from '../db/mongodb';
 import { dbStore } from '../db/prisma';
 import { getIO } from '../sockets';
 import { sendPushToUser } from '../utils/push';
+import { spawnDueRecurringTasks } from './recurrence';
+
+function runRecurrenceSpawn() {
+  spawnDueRecurringTasks().catch((e) => console.error('[cron] Recurrence spawn error:', e));
+}
 
 function getUserDisplayName(userId?: string | null): string {
   if (!userId) return 'Unassigned';
@@ -197,6 +202,7 @@ export function runScheduledJobsIfDue(thresholdMs = 5 * 60 * 1000) {
   const now = Date.now();
   if (now - lastJobRunAt < thresholdMs) return;
   lastJobRunAt = now;
+  runRecurrenceSpawn();
   runOverdueSweep();
   runReminderDispatch();
 }
@@ -214,6 +220,9 @@ export function initializeCronJobs() {
     console.error('[cron] Startup overdue sweep error:', err);
   }
 
+  // Startup recurring-task check
+  runRecurrenceSpawn();
+
   // Startup reminder check
   try {
     runReminderDispatch();
@@ -224,6 +233,11 @@ export function initializeCronJobs() {
   // Every 5 minutes: Check overdue tasks ('*/5 * * * *')
   cron.schedule('*/5 * * * *', () => {
     runOverdueSweep();
+  });
+
+  // Every 5 minutes: create due occurrences of recurring tasks
+  cron.schedule('*/5 * * * *', () => {
+    runRecurrenceSpawn();
   });
 
   // Every 5 minutes: Dispatch due reminders ('*/5 * * * *')

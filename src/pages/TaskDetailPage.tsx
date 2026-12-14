@@ -34,7 +34,8 @@ import {
 import { apiClient } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { AttachmentRecord, Task, TaskPriority, TaskStatus, User } from '../types';
-import { Trash2, FileCheck, Layers, File, Image as ImageIcon } from 'lucide-react';
+import { Trash2, FileCheck, Layers, File, Image as ImageIcon, Repeat, FolderKanban, StopCircle, PlayCircle } from 'lucide-react';
+import { useProjects } from '../hooks/useProjects';
 import { TaskProgressBar } from '../components/TaskProgressBar';
 import { TaskChecklistSection } from '../components/TaskChecklistSection';
 import { DelegateTaskModal } from '../components/DelegateTaskModal';
@@ -144,6 +145,8 @@ export function TaskDetailPage() {
   const [changesFeedback, setChangesFeedback] = useState('');
   const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
   const [showPreviousSubmissions, setShowPreviousSubmissions] = useState(false);
+  const [confirmStopRecurrence, setConfirmStopRecurrence] = useState(false);
+  const { projects } = useProjects();
 
   // Fetch attachments from server
   // Fetch single task details first — every other query below depends on this one having
@@ -278,6 +281,35 @@ export function TaskDetailPage() {
           message: errMsg,
         });
       }
+    },
+  });
+
+  // Stop / resume a recurring task series (no new occurrences are created once stopped)
+  const recurrenceMutation = useMutation({
+    mutationFn: async (active: boolean) => {
+      const res: any = await apiClient.patch(`/tasks/${id}/recurrence`, { active });
+      return res.data;
+    },
+    onSuccess: (_data, active) => {
+      setConfirmStopRecurrence(false);
+      queryClient.invalidateQueries({ queryKey: ['task', id] });
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['task-activity', id] });
+      showToast({
+        type: 'success',
+        title: active ? 'Recurrence resumed' : 'Recurrence stopped',
+        message: active
+          ? 'New occurrences will be created again on schedule.'
+          : 'No further occurrences of this task will be created.',
+      });
+    },
+    onError: (err: any) => {
+      setConfirmStopRecurrence(false);
+      showToast({
+        type: 'error',
+        title: 'Action Not Allowed',
+        message: err?.response?.data?.error?.message || err?.message || 'Could not update the recurrence.',
+      });
     },
   });
 
@@ -563,7 +595,7 @@ export function TaskDetailPage() {
               <h1 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2 group">
                 {task.task_type === 'PROJECT' && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase bg-purple-100 text-purple-700 rounded shrink-0">
-                    <Layers size={11} /> Project
+                    <Layers size={11} /> Group
                   </span>
                 )}
                 <span>{task.title}</span>
@@ -585,7 +617,7 @@ export function TaskDetailPage() {
         </div>
 
         {/* Action button */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {currentUser && getTaskActorRole(currentUser, task) !== 'OTHER' && (
             <button
               onClick={() => setIsReminderModalOpen(true)}
@@ -1471,6 +1503,121 @@ export function TaskDetailPage() {
                 );
               })()}
             </div>
+
+            {/* Project — changeable by the assigner */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
+                <FolderKanban size={13} className="text-indigo-500" /> Project
+              </label>
+              {currentUser && getTaskActorRole(currentUser, task) === 'ASSIGNER' ? (
+                <select
+                  value={task.project_id || ''}
+                  onChange={(e) => updateTaskMutation.mutate({ project_id: e.target.value || null })}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="">No project</option>
+                  {task.project_id && !projects.some((p) => p.id === task.project_id) && (
+                    <option value={task.project_id}>{task.project_name || 'Current project'}</option>
+                  )}
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+                  {task.project_id ? (
+                    <Link
+                      to={`/tasks?project=${encodeURIComponent(task.project_id)}`}
+                      className="text-xs font-bold text-indigo-700 hover:underline truncate"
+                    >
+                      {task.project_name || 'View project tasks'}
+                    </Link>
+                  ) : (
+                    <span className="text-xs font-bold text-slate-500">No project</span>
+                  )}
+                  <span className="text-[10px] text-slate-400 font-medium shrink-0">Assigner editable only</span>
+                </div>
+              )}
+            </div>
+
+            {/* Recurrence — the assigner (or an admin) can stop / resume future occurrences */}
+            {task.is_recurring && (
+              <div
+                className={`p-3 rounded-2xl border space-y-2 ${
+                  task.recurrence_active === false ? 'bg-slate-50 border-slate-200' : 'bg-teal-50/60 border-teal-100'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Repeat size={14} className={task.recurrence_active === false ? 'text-slate-400' : 'text-teal-600'} />
+                    Repeats {(task.recurrence_pattern || 'daily').toLowerCase()}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                      task.recurrence_active === false
+                        ? 'bg-slate-100 text-slate-600 border-slate-200'
+                        : 'bg-teal-100 text-teal-800 border-teal-200'
+                    }`}
+                  >
+                    {task.recurrence_active === false ? 'Stopped' : 'Active'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  {task.recurrence_active === false
+                    ? `No new occurrences will be created${
+                        task.recurrence_stopped_at ? ` (stopped ${new Date(task.recurrence_stopped_at).toLocaleDateString()})` : ''
+                      }.`
+                    : `This is occurrence #${(task.recurrence_index || 0) + 1}. A new copy is created automatically each ${
+                        task.recurrence_pattern === 'MONTHLY' ? 'month' : task.recurrence_pattern === 'WEEKLY' ? 'week' : 'day'
+                      }.`}
+                </p>
+                {currentUser && (currentUser.role === 'ADMIN' || task.created_by_id === currentUser.id) && (
+                  task.recurrence_active === false ? (
+                    <button
+                      type="button"
+                      disabled={recurrenceMutation.isPending}
+                      onClick={() => recurrenceMutation.mutate(true)}
+                      className="w-full py-2 rounded-xl text-xs font-bold bg-white border border-teal-200 text-teal-700 hover:bg-teal-50 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <PlayCircle size={14} /> Resume recurrence
+                    </button>
+                  ) : confirmStopRecurrence ? (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-semibold text-red-700">
+                        Stop all future occurrences? Tasks already created are kept.
+                      </p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmStopRecurrence(false)}
+                          className="py-2 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        >
+                          Keep it
+                        </button>
+                        <button
+                          type="button"
+                          disabled={recurrenceMutation.isPending}
+                          onClick={() => recurrenceMutation.mutate(false)}
+                          className="py-2 rounded-xl text-xs font-bold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+                        >
+                          {recurrenceMutation.isPending ? 'Stopping...' : 'Yes, stop'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmStopRecurrence(true)}
+                      className="w-full py-2 rounded-xl text-xs font-bold bg-white border border-red-200 text-red-600 hover:bg-red-50 flex items-center justify-center gap-1.5"
+                    >
+                      <StopCircle size={14} /> Stop recurrence
+                    </button>
+                  )
+                )}
+              </div>
+            )}
 
             {/* Due Date — editable by the assigner, or users granted date-edit access */}
             <div className="space-y-1.5">

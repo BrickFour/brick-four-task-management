@@ -14,9 +14,10 @@ import {
   PushSubscriptionRecord,
 } from './tasksStore';
 import { todosStore } from './todosStore';
+import { projectsStore } from './projectsStore';
 import { calendarStore, EventInviteeRecord } from './calendarStore';
 import { AttachmentRecord } from './attachmentsStore';
-import { Task, TaskChecklistItem, User, TodoItem, TodoList, TodoStep, CalendarEventModel } from '../types';
+import { Task, TaskChecklistItem, User, TodoItem, TodoList, TodoStep, CalendarEventModel, Project } from '../types';
 
 export const MONGODB_DEFAULT_URI =
   'mongodb+srv://adityasuryawanshisyncai_db_user:2fTW71yhC4N1Topv@cluster0.l5gdk5v.mongodb.net/?retryWrites=true&w=majority';
@@ -46,6 +47,7 @@ export let resetTokensCol: Collection<any> | null = null;
 export let commentsCol: Collection<any> | null = null;
 export let pushSubscriptionsCol: Collection<PushSubscriptionRecord> | null = null;
 export let attachmentsCol: Collection<any> | null = null;
+export let projectsCol: Collection<Project> | null = null;
 
 export function getMongoDb(): Db | null {
   return db;
@@ -105,6 +107,7 @@ export async function initMongoDB(): Promise<void> {
       commentsCol = db.collection<any>('task_comments');
       pushSubscriptionsCol = db.collection<PushSubscriptionRecord>('push_subscriptions');
       attachmentsCol = db.collection<any>('attachments');
+      projectsCol = db.collection<Project>('projects');
 
       // Create Indexes for high performance
       await createCollectionIndexes();
@@ -198,12 +201,39 @@ async function createCollectionIndexes() {
 
     attachmentsCol?.createIndex({ id: 1 }, { unique: true }),
     attachmentsCol?.createIndex({ task_id: 1 }),
+
+    projectsCol?.createIndex({ id: 1 }, { unique: true }),
+    tasksCol?.createIndex({ project_id: 1 }),
   ].filter(Boolean) as Promise<any>[];
 
   const results = await Promise.allSettled(indexJobs);
   const failed = results.filter((r) => r.status === 'rejected');
   if (failed.length > 0) {
     console.warn('[MongoDB] Index creation notice:', failed.map((r: any) => r.reason?.message || r.reason));
+  }
+}
+
+// A record created on THIS instance moments ago may not have reached Mongo yet (persistence is
+// fire-and-forget), so it must not be pruned just because the read below didn't see it.
+const PRUNE_GRACE_MS = 2 * 60 * 1000;
+
+function isOlderThanGrace(record: any): boolean {
+  const created = record?.created_at ? new Date(record.created_at).getTime() : NaN;
+  // No/invalid created_at: treat as old (it can't be a write still in flight from this request).
+  return Number.isNaN(created) || Date.now() - created > PRUNE_GRACE_MS;
+}
+
+/**
+ * Drops in-memory records whose id is no longer in Mongo. Without this, a warm serverless
+ * instance kept serving records that were deleted straight from the database (e.g. the
+ * November task cleanup) until it happened to cold-start, and could even write them back to
+ * Mongo the next time it touched them. Uses Map.prototype.delete to bypass persistence hooks.
+ */
+function pruneMissing<V>(map: Map<string, V>, presentIds: Set<string>) {
+  for (const [id, record] of Array.from(map.entries())) {
+    if (!presentIds.has(id) && isOlderThanGrace(record)) {
+      Map.prototype.delete.call(map, id);
+    }
   }
 }
 
@@ -245,27 +275,27 @@ async function loadVolatileCollectionsFromMongo() {
     // TASKS
     (async () => {
       if (!tasksCol) return;
-      const taskCount = await tasksCol.countDocuments();
-      if (taskCount > 0) {
-        const mongoTasks = await tasksCol.find({}).toArray();
-        for (const t of mongoTasks) {
-          const { _id, ...cleanTask } = t as any;
-          Map.prototype.set.call(tasksStore.tasks, cleanTask.id, cleanTask);
-        }
+      const mongoTasks = await tasksCol.find({}).toArray();
+      const ids = new Set<string>();
+      for (const t of mongoTasks) {
+        const { _id, ...cleanTask } = t as any;
+        ids.add(cleanTask.id);
+        Map.prototype.set.call(tasksStore.tasks, cleanTask.id, cleanTask);
       }
+      pruneMissing(tasksStore.tasks, ids);
     })(),
 
     // CHECKLIST ITEMS
     (async () => {
       if (!checklistCol) return;
-      const count = await checklistCol.countDocuments();
-      if (count > 0) {
-        const items = await checklistCol.find({}).toArray();
-        for (const item of items) {
-          const { _id, ...cleanItem } = item as any;
-          Map.prototype.set.call(tasksStore.checklistItems, cleanItem.id, cleanItem);
-        }
+      const items = await checklistCol.find({}).toArray();
+      const ids = new Set<string>();
+      for (const item of items) {
+        const { _id, ...cleanItem } = item as any;
+        ids.add(cleanItem.id);
+        Map.prototype.set.call(tasksStore.checklistItems, cleanItem.id, cleanItem);
       }
+      pruneMissing(tasksStore.checklistItems, ids);
     })(),
 
     // ACTIVITY LOGS
@@ -316,14 +346,14 @@ async function loadVolatileCollectionsFromMongo() {
     // TODOS, TODO LISTS & STEPS
     (async () => {
       if (todosCol) {
-        const count = await todosCol.countDocuments();
-        if (count > 0) {
-          const todos = await todosCol.find({}).toArray();
-          for (const todo of todos) {
-            const { _id, ...clean } = todo as any;
-            todosStore.todos.set(clean.id, clean);
-          }
+        const todos = await todosCol.find({}).toArray();
+        const ids = new Set<string>();
+        for (const todo of todos) {
+          const { _id, ...clean } = todo as any;
+          ids.add(clean.id);
+          todosStore.todos.set(clean.id, clean);
         }
+        pruneMissing(todosStore.todos, ids);
       }
       if (todoListsCol) {
         const lists = await todoListsCol.find({}).toArray();
@@ -360,6 +390,19 @@ async function loadVolatileCollectionsFromMongo() {
           calendarStore.invitees.set(clean.id, clean);
         }
       }
+    })(),
+
+    // PROJECTS
+    (async () => {
+      if (!projectsCol) return;
+      const projects = await projectsCol.find({}).toArray();
+      const ids = new Set<string>();
+      for (const p of projects) {
+        const { _id, ...clean } = p as any;
+        ids.add(clean.id);
+        Map.prototype.set.call(projectsStore.projects, clean.id, clean);
+      }
+      pruneMissing(projectsStore.projects, ids);
     })(),
 
     // PUSH SUBSCRIPTIONS — a device that subscribed via a request handled by one serverless
@@ -673,6 +716,24 @@ export async function persistDeleteAttachment(attachmentId: string): Promise<voi
     await attachmentsCol.deleteOne({ id: attachmentId });
   } catch (err) {
     console.error('[MongoDB] Failed to delete attachment:', err);
+  }
+}
+
+export async function persistProject(project: Project): Promise<void> {
+  if (!isConnected || !projectsCol) return;
+  try {
+    await projectsCol.updateOne({ id: project.id }, { $set: project as any }, { upsert: true });
+  } catch (err) {
+    console.error('[MongoDB] Failed to persist project:', err);
+  }
+}
+
+export async function persistDeleteProject(projectId: string): Promise<void> {
+  if (!isConnected || !projectsCol) return;
+  try {
+    await projectsCol.deleteOne({ id: projectId });
+  } catch (err) {
+    console.error('[MongoDB] Failed to delete project:', err);
   }
 }
 

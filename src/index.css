@@ -76,3 +76,24 @@
   font-weight: 700;
   color: #334155;
 }
+
+/* =========================================================
+   Phones
+   ========================================================= */
+
+/* iOS Safari zooms the whole page when a field with text smaller than 16px gets focus,
+   which then leaves the layout zoomed in. Keep form fields at 16px on small screens. */
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Avoid sideways page wobble from any element a few px too wide on narrow screens. */
+html,
+body {
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}

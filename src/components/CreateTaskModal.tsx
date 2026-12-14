@@ -15,7 +15,8 @@ import {
   Bell,
   Sparkles,
   CheckCircle2,
-  ChevronDown
+  ChevronDown,
+  FolderKanban
 } from 'lucide-react';
 
 import { apiClient } from '../api/client';
@@ -25,10 +26,13 @@ import { showToast } from '../store/toastStore';
 import { useAssignableUsers } from '../hooks/useAssignableUsers';
 import { AttachmentPicker } from './AttachmentPicker';
 import { TaskPriority } from '../types';
+import { useProjects } from '../hooks/useProjects';
 
 interface CreateTaskModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Pre-selects this project (e.g. when creating from a project's filtered task list). */
+  defaultProjectId?: string;
 }
 
 // Blocks picking a past date/time for a brand-new task's schedule — a task created with a
@@ -64,7 +68,7 @@ function localDateAt(dateStr: string, hour: number, minute: number): Date | null
   return new Date(y, m - 1, d, hour, minute, 0, 0);
 }
 
-export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
+export function CreateTaskModal({ isOpen, onClose, defaultProjectId = '' }: CreateTaskModalProps) {
   const queryClient = useQueryClient();
   const currentUser = useAuthStore((state) => state.user);
 
@@ -78,10 +82,13 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
   const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [dueHalf, setDueHalf] = useState<DueHalf>('SECOND');
+  const [projectId, setProjectId] = useState('');
+  const { projects } = useProjects(isOpen);
+  const selectableProjects = projects.filter((p) => p.status !== 'COMPLETED' || p.id === projectId);
 
   // Recurrence State
   const [isRecurring, setIsRecurring] = useState(false);
-  const [recurrencePattern, setRecurrencePattern] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY' | 'CUSTOM'>('WEEKLY');
+  const [recurrencePattern, setRecurrencePattern] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>('WEEKLY');
 
   // Reminder State
   const [enableReminder, setEnableReminder] = useState(true);
@@ -104,6 +111,7 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
       setCreateMode('TASK');
       setAssignedToId(currentUser.id);
       setAssigneeIds([]);
+      setProjectId(defaultProjectId);
       // Default dates — local time (not raw UTC), so they never start out below the
       // local-time `min` the date pickers enforce in a positive-UTC-offset timezone.
       const nowLocal = nowForDateTimeInput();
@@ -112,7 +120,7 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
       setDueHalf('SECOND');
       setAbsoluteScheduledAt(nowLocal);
     }
-  }, [isOpen, currentUser]);
+  }, [isOpen, currentUser, defaultProjectId]);
 
   // Create Task Mutation
   const createTaskMutation = useMutation({
@@ -140,6 +148,7 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
       queryClient.invalidateQueries({ queryKey: ['dashboard-kpis'] });
       queryClient.invalidateQueries({ queryKey: ['my-tasks'] });
       queryClient.invalidateQueries({ queryKey: ['delegated-tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
 
       // Reset and close
       resetForm();
@@ -156,6 +165,7 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
     setDescription('');
     setCreateMode('TASK');
     setAssigneeIds([]);
+    setProjectId('');
     setPriority('CRITICAL');
     setIsRecurring(false);
     setRecurrencePattern('WEEKLY');
@@ -176,7 +186,7 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
     }
 
     if (createMode === 'PROJECT' && assigneeIds.length === 0) {
-      setErrorMessage('Select at least one employee to assign the project to');
+      setErrorMessage('Select at least one employee for this group task');
       return;
     }
 
@@ -229,6 +239,7 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
             is_recurring: isRecurring,
             recurrence_pattern: isRecurring ? recurrencePattern : null,
             reminders,
+            project_id: projectId || null,
           }
         : {
             title: title.trim(),
@@ -240,6 +251,7 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
             is_recurring: isRecurring,
             recurrence_pattern: isRecurring ? recurrencePattern : null,
             reminders,
+            project_id: projectId || null,
           };
 
     createTaskMutation.mutate(payload);
@@ -260,8 +272,8 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
   }, {});
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-hidden">
-      <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] sm:max-h-[90vh] flex flex-col border border-slate-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden">
+      <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-2xl w-full max-h-[94dvh] sm:max-h-[90vh] flex flex-col border border-slate-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Modal Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -270,10 +282,10 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
             </span>
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                {createMode === 'PROJECT' ? 'Create & Assign Project' : 'Create & Assign Task'}
+                {createMode === 'PROJECT' ? 'Create & Assign Group Task' : 'Create & Assign Task'}
               </h2>
               <p className="text-xs text-slate-500">
-                Assign {createMode === 'PROJECT' ? 'projects' : 'tasks'} down your management chain with hierarchy governance.
+                Assign {createMode === 'PROJECT' ? 'one task to several people' : 'tasks'} down your management chain with hierarchy governance.
               </p>
             </div>
           </div>
@@ -314,14 +326,14 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
                 createMode === 'PROJECT' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500 hover:text-slate-700'
               }`}
             >
-              Project (multiple assignees)
+              Group Task (multiple assignees)
             </button>
           </div>
 
           {/* Title Field */}
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
-              <span>{createMode === 'PROJECT' ? 'Project Title' : 'Task Title'}</span>
+              <span>{createMode === 'PROJECT' ? 'Group Task Title' : 'Task Title'}</span>
               <span className="text-red-500">*</span>
             </label>
             <input
@@ -336,6 +348,32 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
               }
               className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
             />
+          </div>
+
+          {/* Project (optional) */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
+              <FolderKanban size={14} className="text-indigo-500" />
+              <span>Project</span>
+              <span className="text-slate-400 font-medium">(optional)</span>
+            </label>
+            <select
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-500"
+            >
+              <option value="">No project</option>
+              {selectableProjects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            {projectId && (
+              <p className="text-[10px] text-slate-400">
+                The assignee is added to this project's team if they aren't on it already.
+              </p>
+            )}
           </div>
 
           {/* Description Field with Rich Formatting */}
@@ -437,7 +475,7 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
                   {isLoadingSubordinates ? (
                     <div className="px-3 py-2.5 text-xs text-slate-400">Loading assignable employees...</div>
                   ) : assignableUsers.length === 0 ? (
-                    <div className="px-3 py-2.5 text-xs text-slate-400">No one at or below your level to assign a project to.</div>
+                    <div className="px-3 py-2.5 text-xs text-slate-400">No one at or below your level to assign this to.</div>
                   ) : (
                     assignableUsers.map((person) => {
                       const checked = assigneeIds.includes(person.id);
@@ -465,7 +503,7 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
                   )}
                 </div>
                 <p className="text-[10px] text-slate-400">
-                  Each selected employee gets their own tracked task; the project auto-completes once everyone finishes.
+                  Each selected employee gets their own tracked task; the group task auto-completes once everyone finishes.
                 </p>
               </div>
             )}
@@ -572,7 +610,7 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Repeat size={16} className="text-indigo-600" />
-                <span className="text-xs font-bold text-slate-900">{createMode === 'PROJECT' ? 'Project Recurrence' : 'Task Recurrence'}</span>
+                <span className="text-xs font-bold text-slate-900">{createMode === 'PROJECT' ? 'Group Task Recurrence' : 'Task Recurrence'}</span>
               </div>
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
@@ -586,10 +624,11 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
             </div>
 
             {isRecurring && (
-              <div className="pt-2 border-t border-slate-200/60 flex items-center gap-2">
+              <div className="pt-2 border-t border-slate-200/60 space-y-2">
+              <div className="flex items-center gap-2">
                 <span className="text-xs text-slate-500 font-medium shrink-0">Frequency:</span>
                 <div className="flex flex-wrap gap-1.5">
-                  {(['DAILY', 'WEEKLY', 'MONTHLY', 'CUSTOM'] as const).map((pat) => (
+                  {(['DAILY', 'WEEKLY', 'MONTHLY'] as const).map((pat) => (
                     <button
                       key={pat}
                       type="button"
@@ -604,6 +643,11 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
                     </button>
                   ))}
                 </div>
+              </div>
+              <p className="text-[10px] text-slate-500">
+                A new copy is created automatically every {recurrencePattern === 'DAILY' ? 'day' : recurrencePattern === 'WEEKLY' ? 'week' : 'month'}.
+                You can stop the recurrence at any time from the task's page.
+              </p>
               </div>
             )}
           </div>
@@ -628,7 +672,7 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
 
             {enableReminder && (
               <div className="pt-2 border-t border-indigo-100/80 space-y-2.5">
-                <div className="flex items-center gap-4 text-xs font-semibold text-slate-700">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-slate-700">
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="radio"
@@ -694,12 +738,12 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
               {createTaskMutation.isPending ? (
                 <>
                   <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>{createMode === 'PROJECT' ? 'Creating Project...' : 'Creating Task...'}</span>
+                  <span>{createMode === 'PROJECT' ? 'Creating Group Task...' : 'Creating Task...'}</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 size={16} />
-                  <span>{createMode === 'PROJECT' ? 'Assign & Launch Project' : 'Assign & Launch Task'}</span>
+                  <span>{createMode === 'PROJECT' ? 'Assign & Launch Group Task' : 'Assign & Launch Task'}</span>
                 </>
               )}
             </button>

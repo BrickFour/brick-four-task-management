@@ -259,7 +259,7 @@ class InMemoryDatabase {
         hierarchy_level: 2,
         manager_id: 'usr-dwarka-008',
       },
-      // Level 3 under Vikas Khatik
+      // Reports to Rahul Gundappa Gaikwad (Land Acquisition Manager)
       {
         id: 'usr-darshana-073',
         name: 'Darshana Uttam Ghodake',
@@ -272,7 +272,7 @@ class InMemoryDatabase {
         date_of_joining: '2026-07-13',
         role: 'EXECUTIVE',
         hierarchy_level: 3,
-        manager_id: 'usr-vikas-026',
+        manager_id: 'usr-rahul-072',
       },
 
       // Level 2: Subordinates under Sanghshil Ghatkamble
@@ -318,21 +318,6 @@ class InMemoryDatabase {
         role: 'TEAM_LEAD',
         hierarchy_level: 3,
         manager_id: 'usr-kapil-010',
-      },
-      // Level 4 under Sonal Bhorkade
-      {
-        id: 'usr-bhagyashree-074',
-        name: 'Bhagyashree Patil',
-        email: 'bp2664619@gmail.com',
-        phone: '9373752741',
-        employee_no: 'BRKF074',
-        designation: 'Telecalling Executive',
-        department: 'Sales',
-        location: 'Yerwada',
-        date_of_joining: '2026-08-19',
-        role: 'EXECUTIVE',
-        hierarchy_level: 3,
-        manager_id: 'usr-sonal-023',
       },
       {
         id: 'usr-nishant-070',
@@ -405,7 +390,7 @@ class InMemoryDatabase {
         date_of_joining: '2026-05-21',
         role: 'TEAM_LEAD',
         hierarchy_level: 2,
-        manager_id: 'usr-shailesh-020',
+        manager_id: 'usr-hemant-001', // reports directly to Hemant Sir
       },
       // Level 3 under Jyotsana Nikum
       {
