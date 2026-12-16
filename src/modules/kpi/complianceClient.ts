@@ -46,6 +46,7 @@ export interface ComplianceSnapshot {
   fetched_at: string;
   scorecards: Map<string, EmployeeScorecard>; // keyed by this tool's user id
   unmatched_owners: string[]; // dashboard owners we could not map to a user here
+  stale?: boolean; // true when served from the last good snapshot after an upstream failure
 }
 
 function config() {
@@ -63,6 +64,7 @@ export function isComplianceConfigured(): boolean {
 
 let token: string | null = null;
 let cache: { snapshot: ComplianceSnapshot; expiresAt: number } | null = null;
+let lastGoodSnapshot: ComplianceSnapshot | null = null;
 let inflight: Promise<ComplianceSnapshot> | null = null;
 
 async function rawRequest(path: string, init: { method?: string; body?: unknown; auth?: boolean } = {}) {
@@ -93,22 +95,64 @@ async function login() {
   token = res.json.token;
 }
 
-// GET with a single re-login on 401 (expired session)
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// The upstream dashboard is on a shared-tier database that occasionally answers a request with
+// a transient "database is currently unavailable / try again" error (HTTP 5xx) or times out.
+// These are not real failures — a retry a moment later succeeds.
+function isTransientUpstream(status: number, message: string): boolean {
+  if ([500, 502, 503, 504].includes(status)) return true;
+  return /unavailable|try again|timeout|timed out|temporar|econnreset|network/i.test(message || '');
+}
+
+// GET with a single re-login on 401 (expired session) and bounded retry on transient upstream
+// errors (the dashboard's own DB blipping) so a momentary hiccup doesn't surface as a hard error.
 async function get(path: string): Promise<any> {
   if (!token) await login();
-  let res = await rawRequest(path);
-  if (res.status === 401) {
-    await login();
-    res = await rawRequest(path);
-  }
-  if (!res.ok) {
+
+  const MAX_ATTEMPTS = 3;
+  let lastMessage = '';
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    let res: { status: number; ok: boolean; json: any };
+    try {
+      res = await rawRequest(path);
+    } catch (err: any) {
+      // Network error / timeout from fetch itself — treat as transient.
+      lastMessage = err?.message || 'network error';
+      if (attempt < MAX_ATTEMPTS) {
+        await sleep(attempt * 800);
+        continue;
+      }
+      throw new AppError(
+        `Compliance Dashboard request ${path} failed (${lastMessage})`,
+        502,
+        'COMPLIANCE_UPSTREAM_ERROR'
+      );
+    }
+
+    if (res.status === 401) {
+      await login();
+      res = await rawRequest(path);
+    }
+    if (res.ok) return res.json;
+
+    lastMessage = String(res.json?.error || res.status);
+    if (isTransientUpstream(res.status, lastMessage) && attempt < MAX_ATTEMPTS) {
+      await sleep(attempt * 800);
+      continue;
+    }
     throw new AppError(
-      `Compliance Dashboard request ${path} failed (${res.json?.error || res.status})`,
+      `Compliance Dashboard request ${path} failed (${lastMessage})`,
       502,
       'COMPLIANCE_UPSTREAM_ERROR'
     );
   }
-  return res.json;
+  // Unreachable, but keeps the type checker happy.
+  throw new AppError(
+    `Compliance Dashboard request ${path} failed (${lastMessage})`,
+    502,
+    'COMPLIANCE_UPSTREAM_ERROR'
+  );
 }
 
 // The dashboard returns either bare arrays or { <key>: [...] }
@@ -306,7 +350,17 @@ export async function getComplianceSnapshot(force = false): Promise<ComplianceSn
     inflight = fetchSnapshot()
       .then((snapshot) => {
         cache = { snapshot, expiresAt: Date.now() + CACHE_TTL_MS };
+        lastGoodSnapshot = snapshot;
         return snapshot;
+      })
+      .catch((err) => {
+        // Graceful degradation: if the upstream dashboard is momentarily down but we fetched
+        // successfully before, keep serving that last snapshot (flagged stale) rather than
+        // breaking the whole KRA/KPI page. Only a cold cache surfaces the error.
+        if (lastGoodSnapshot) {
+          return { ...lastGoodSnapshot, stale: true } as ComplianceSnapshot;
+        }
+        throw err;
       })
       .finally(() => {
         inflight = null;

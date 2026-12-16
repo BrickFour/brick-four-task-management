@@ -1091,7 +1091,47 @@ export function createApp() {
     if (assigned_to_id !== undefined) task.assigned_to_id = assigned_to_id;
     if (title !== undefined) task.title = title;
     if (description !== undefined) task.description = sanitizeRichText(description);
+
+    const prevDueDate = task.due_date || null;
     if (normalizedDueDate !== undefined) task.due_date = normalizedDueDate;
+    const dueDateChanged = normalizedDueDate !== undefined && (normalizedDueDate || null) !== prevDueDate;
+
+    // When the deadline is pushed out (or cleared), the task is no longer past due, so the
+    // sticky overdue flag must be released — otherwise extending the due date left the task
+    // showing as OVERDUE forever. Only clears when the new deadline is in the future (or gone)
+    // and the task is still open.
+    if (dueDateChanged && task.status !== 'COMPLETED' && task.status !== 'CANCELLED') {
+      const stillLate = task.due_date ? new Date(task.due_date).getTime() <= Date.now() : false;
+      if (!stillLate && task.is_overdue) {
+        task.is_overdue = false;
+        task.overdue_since = null;
+        if (task.status === 'OVERDUE') {
+          task.status = (task.progress_percent || 0) > 0 ? 'IN_PROGRESS' : 'TODO';
+        }
+      }
+    }
+
+    // Editing the date of a recurring task takes it off its schedule: the person is tailoring
+    // this specific occurrence, so no further automatic copies should be spawned. Stops the
+    // whole series (idempotent if already stopped).
+    if (dueDateChanged && task.is_recurring) {
+      const seriesRoot = findSeriesRoot(task);
+      if (seriesRoot && seriesRoot.is_recurring && seriesRoot.recurrence_active !== false) {
+        setRecurrenceActive(seriesRoot, false, currentUser);
+        tasksStore.activityLogs.unshift({
+          id: 'act-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+          task_id: task.id,
+          task_title: task.title,
+          user_id: currentUser.id,
+          user_name: (currentUser as any).name || 'System User',
+          action: 'RECURRENCE_STOPPED',
+          field_name: 'recurrence',
+          new_value: 'Stopped — due date was edited, no further occurrences',
+          created_at: new Date().toISOString(),
+        });
+      }
+    }
+
     if (project_id !== undefined) {
       task.project_id = nextProject ? nextProject.id : null;
       if (nextProject && !nextProject.member_ids.includes(task.assigned_to_id)) {

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import {
@@ -20,6 +20,7 @@ import {
   Layers,
   Paperclip,
   FolderKanban,
+  X,
 } from 'lucide-react';
 import {
   BarChart,
@@ -81,6 +82,9 @@ export function Dashboard() {
   // The company-wide Projects count card is for the admin (Hemant Sir).
   const showProjectsCard = user?.role === 'ADMIN';
 
+  // The KPI number the user clicked, expanded into the actual task list behind it.
+  const [detail, setDetail] = useState<{ title: string; tasks: Task[] } | null>(null);
+
   // 1. Fetch Dashboard KPIs
   const { data: kpiData, isLoading: isLoadingKPIs } = useQuery<KPIResponse>({
     queryKey: ['dashboard-kpis'],
@@ -89,6 +93,52 @@ export function Dashboard() {
       return res.data;
     },
   });
+
+  // 1b. Fetch every task the user can see, so clicking a KPI card can list the exact tasks
+  // behind the number. These filters mirror the server's /reports/dashboard definitions, so the
+  // list length matches the displayed count.
+  const { data: allTasks, isLoading: isLoadingAllTasks } = useQuery<Task[]>({
+    queryKey: ['dashboard-all-tasks'],
+    queryFn: async () => {
+      const res: any = await apiClient.get('/tasks');
+      const data = Array.isArray(res) ? res : res?.data;
+      if (Array.isArray(data)) return data;
+      if (data?.tasks && Array.isArray(data.tasks)) return data.tasks;
+      return [];
+    },
+  });
+
+  const userId = user?.id || '';
+  const isAdmin = user?.role === 'ADMIN';
+  const nowMs = Date.now();
+  const todayStart = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime();
+  const todayEnd = todayStart + 86400000 - 1;
+  const weekAgoMs = nowMs - 7 * 86400000;
+  const isActive = (t: Task) => t.status !== 'COMPLETED' && t.status !== 'CANCELLED';
+  const minesOrAdmin = (t: Task) => isAdmin || t.assigned_to_id === userId || t.created_by_id === userId;
+
+  const visibleTasks = allTasks || [];
+  const openList = visibleTasks.filter((t) => t.assigned_to_id === userId && isActive(t));
+  const dueTodayList = visibleTasks.filter(
+    (t) =>
+      t.assigned_to_id === userId &&
+      isActive(t) &&
+      t.due_date != null &&
+      new Date(t.due_date).getTime() >= todayStart &&
+      new Date(t.due_date).getTime() <= todayEnd
+  );
+  const overdueList = visibleTasks.filter((t) => isActive(t) && minesOrAdmin(t) && Boolean(t.is_overdue));
+  const awaitingList = visibleTasks.filter(
+    (t) => (isAdmin || t.created_by_id === userId) && (t.status === 'SUBMITTED' || t.status === 'UNDER_REVIEW')
+  );
+  const completedWeekList = visibleTasks.filter(
+    (t) => t.status === 'COMPLETED' && t.completed_at != null && new Date(t.completed_at).getTime() >= weekAgoMs && minesOrAdmin(t)
+  );
+
+  // Show the count from the live list once loaded; fall back to the server KPI while it loads.
+  const hasList = Array.isArray(allTasks);
+  const kpiCount = (list: Task[], fallback: number | undefined) => (hasList ? list.length : fallback ?? 0);
+  const kpiLoading = isLoadingKPIs && isLoadingAllTasks && !hasList;
 
   // 2. Fetch My Assigned Tasks
   const { data: myTasks, isLoading: isLoadingMyTasks } = useQuery<Task[]>({
@@ -224,7 +274,11 @@ export function Dashboard() {
       {/* KPI Cards (5 Cards) */}
       <div className={`grid grid-cols-2 sm:grid-cols-3 ${showProjectsCard ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3 sm:gap-4`}>
         {/* KPI 1: My Open */}
-        <div className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+        <button
+          type="button"
+          onClick={() => setDetail({ title: 'My Open Tasks', tasks: openList })}
+          className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between text-left hover:border-indigo-300 hover:shadow-md transition-all"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">My Open</span>
             <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100">
@@ -232,15 +286,19 @@ export function Dashboard() {
             </div>
           </div>
           <div className="mt-4">
-            <h3 className="text-2xl font-black text-slate-900">{isLoadingKPIs ? '...' : kpiData?.myOpen ?? 0}</h3>
+            <h3 className="text-2xl font-black text-slate-900">{kpiLoading ? '...' : kpiCount(openList, kpiData?.myOpen)}</h3>
             <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
               <Clock size={12} className="text-indigo-500" /> Active assignments
             </p>
           </div>
-        </div>
+        </button>
 
         {/* KPI 2: Due Today */}
-        <div className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+        <button
+          type="button"
+          onClick={() => setDetail({ title: 'Due Today', tasks: dueTodayList })}
+          className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between text-left hover:border-amber-300 hover:shadow-md transition-all"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Due Today</span>
             <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100">
@@ -248,15 +306,19 @@ export function Dashboard() {
             </div>
           </div>
           <div className="mt-4">
-            <h3 className="text-2xl font-black text-amber-900">{isLoadingKPIs ? '...' : kpiData?.dueToday ?? 0}</h3>
+            <h3 className="text-2xl font-black text-amber-900">{kpiLoading ? '...' : kpiCount(dueTodayList, kpiData?.dueToday)}</h3>
             <p className="text-[11px] text-amber-700 font-medium mt-1">
               Requires attention
             </p>
           </div>
-        </div>
+        </button>
 
         {/* KPI 3: Overdue */}
-        <div className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+        <button
+          type="button"
+          onClick={() => setDetail({ title: 'Overdue Tasks', tasks: overdueList })}
+          className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between text-left hover:border-red-300 hover:shadow-md transition-all"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Overdue</span>
             <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center border border-red-100">
@@ -264,15 +326,19 @@ export function Dashboard() {
             </div>
           </div>
           <div className="mt-4">
-            <h3 className="text-2xl font-black text-red-900">{isLoadingKPIs ? '...' : kpiData?.overdue ?? 0}</h3>
+            <h3 className="text-2xl font-black text-red-900">{kpiLoading ? '...' : kpiCount(overdueList, kpiData?.overdue)}</h3>
             <p className="text-[11px] text-red-600 font-medium mt-1">
               Past deadline
             </p>
           </div>
-        </div>
+        </button>
 
         {/* KPI 4: Awaiting My Approval */}
-        <div className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+        <button
+          type="button"
+          onClick={() => setDetail({ title: 'Awaiting My Approval', tasks: awaitingList })}
+          className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between text-left hover:border-purple-300 hover:shadow-md transition-all"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Awaiting Approval</span>
             <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center border border-purple-100">
@@ -280,15 +346,19 @@ export function Dashboard() {
             </div>
           </div>
           <div className="mt-4">
-            <h3 className="text-2xl font-black text-slate-900">{isLoadingKPIs ? '...' : kpiData?.awaitingApproval ?? 0}</h3>
+            <h3 className="text-2xl font-black text-slate-900">{kpiLoading ? '...' : kpiCount(awaitingList, kpiData?.awaitingApproval)}</h3>
             <p className="text-[11px] text-purple-700 font-medium mt-1">
               Review requests
             </p>
           </div>
-        </div>
+        </button>
 
         {/* KPI 5: Completed This Week */}
-        <div className={`p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between ${showProjectsCard ? '' : 'col-span-2 sm:col-span-1'}`}>
+        <button
+          type="button"
+          onClick={() => setDetail({ title: 'Completed This Week', tasks: completedWeekList })}
+          className={`p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between text-left hover:border-emerald-300 hover:shadow-md transition-all ${showProjectsCard ? '' : 'col-span-2 sm:col-span-1'}`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Completed (Week)</span>
             <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100">
@@ -296,12 +366,12 @@ export function Dashboard() {
             </div>
           </div>
           <div className="mt-4">
-            <h3 className="text-2xl font-black text-emerald-900">{isLoadingKPIs ? '...' : kpiData?.completedThisWeek ?? 0}</h3>
+            <h3 className="text-2xl font-black text-emerald-900">{kpiLoading ? '...' : kpiCount(completedWeekList, kpiData?.completedThisWeek)}</h3>
             <p className="text-[11px] text-emerald-700 font-medium mt-1">
               Last 7 days
             </p>
           </div>
-        </div>
+        </button>
         {/* KPI 6 (Admin): Projects */}
         {showProjectsCard && (
           <Link
@@ -584,6 +654,66 @@ export function Dashboard() {
           </div>
         </div>
       </div>
+
+      {/* KPI Drill-down Modal — lists the tasks behind a clicked KPI; each row opens that task. */}
+      {detail && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setDetail(null)}
+        >
+          <div
+            className="bg-white rounded-t-3xl sm:rounded-2xl max-w-lg w-full max-h-[85dvh] sm:max-h-[80vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50/70 shrink-0">
+              <h3 className="text-sm font-bold text-slate-900">
+                {detail.title} <span className="text-slate-400 font-semibold">({detail.tasks.length})</span>
+              </h3>
+              <button
+                onClick={() => setDetail(null)}
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto space-y-2 flex-1">
+              {detail.tasks.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-10">Nothing here right now.</p>
+              ) : (
+                detail.tasks.map((t) => (
+                  <Link
+                    key={t.id}
+                    to={`/tasks/${t.id}`}
+                    state={{ from: location.pathname + location.search }}
+                    onClick={() => setDetail(null)}
+                    className="block p-3 rounded-xl border border-slate-200/70 hover:border-indigo-300 hover:bg-slate-50 transition-all"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap mb-1">
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${getPriorityBadge(t.priority)}`}>
+                        {t.priority}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${getStatusBadge(t.status)}`}>
+                        {t.status.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <h4 className="text-xs font-bold text-slate-800 truncate">{t.title}</h4>
+                    <div className="flex items-center gap-3 mt-0.5">
+                      {t.due_date && (
+                        <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                          <Clock size={12} /> Due: {new Date(t.due_date).toLocaleDateString()}
+                        </p>
+                      )}
+                      {t.assigned_to_name && (
+                        <p className="text-[11px] text-slate-400 truncate">→ {t.assigned_to_name}</p>
+                      )}
+                    </div>
+                  </Link>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

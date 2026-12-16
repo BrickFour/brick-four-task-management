@@ -7,10 +7,6 @@ import {
   Clock,
   User as UserIcon,
   AlertCircle,
-  Bold,
-  Italic,
-  List,
-  Code,
   Repeat,
   Bell,
   Sparkles,
@@ -27,6 +23,7 @@ import { useAssignableUsers } from '../hooks/useAssignableUsers';
 import { AttachmentPicker } from './AttachmentPicker';
 import { TaskPriority } from '../types';
 import { useProjects } from '../hooks/useProjects';
+import { RichTextEditor } from './RichTextEditor';
 
 interface CreateTaskModalProps {
   isOpen: boolean;
@@ -257,11 +254,6 @@ export function CreateTaskModal({ isOpen, onClose, defaultProjectId = '' }: Crea
     createTaskMutation.mutate(payload);
   };
 
-  // Rich Text Helpers
-  const insertFormatting = (tagStart: string, tagEnd: string = '') => {
-    setDescription((prev) => `${prev}${tagStart}text${tagEnd}`);
-  };
-
   if (!isOpen) return null;
 
   // Group the org-wide assignable list by department for clearer browsing in the picker.
@@ -380,50 +372,11 @@ export function CreateTaskModal({ isOpen, onClose, defaultProjectId = '' }: Crea
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-slate-700">Description (Rich Text)</label>
 
-            <div className="border border-slate-200 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-500 bg-slate-50">
-                {/* Formatting Bar */}
-                <div className="flex items-center gap-1 p-2 bg-slate-100/80 border-b border-slate-200 text-slate-600">
-                  <button
-                    type="button"
-                    onClick={() => insertFormatting('<b>', '</b>')}
-                    className="p-1 hover:bg-slate-200 rounded text-slate-700"
-                    title="Bold"
-                  >
-                    <Bold size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => insertFormatting('<i>', '</i>')}
-                    className="p-1 hover:bg-slate-200 rounded text-slate-700"
-                    title="Italic"
-                  >
-                    <Italic size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => insertFormatting('<ul>\n  <li>', '</li>\n</ul>')}
-                    className="p-1 hover:bg-slate-200 rounded text-slate-700"
-                    title="Bullet List"
-                  >
-                    <List size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => insertFormatting('<code>', '</code>')}
-                    className="p-1 hover:bg-slate-200 rounded text-slate-700"
-                    title="Code"
-                  >
-                    <Code size={14} />
-                  </button>
-                </div>
-                <textarea
-                  rows={4}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Enter detailed task instructions, technical acceptance criteria, or HTML formatted description..."
-                  className="w-full p-3 bg-white text-xs text-slate-800 font-medium focus:outline-none resize-none"
-                />
-              </div>
+            <RichTextEditor
+              value={description}
+              onChange={setDescription}
+              placeholder="Enter detailed task instructions or acceptance criteria. Select text and use the toolbar to format."
+            />
           </div>
 
           {/* Assignee & Priority Row */}

@@ -37,6 +37,7 @@ import { AttachmentRecord, Task, TaskPriority, TaskStatus, User } from '../types
 import { Trash2, FileCheck, Layers, File, Image as ImageIcon, Repeat, FolderKanban, StopCircle, PlayCircle } from 'lucide-react';
 import { useProjects } from '../hooks/useProjects';
 import { TaskProgressBar } from '../components/TaskProgressBar';
+import { RichTextEditor } from '../components/RichTextEditor';
 import { TaskChecklistSection } from '../components/TaskChecklistSection';
 import { DelegateTaskModal } from '../components/DelegateTaskModal';
 import { useCapabilities } from '../hooks/useCapabilities';
@@ -810,11 +811,11 @@ export function TaskDetailPage() {
             </div>
 
             {isEditingDesc ? (
-              <textarea
-                rows={5}
+              <RichTextEditor
                 value={editedDescription}
-                onChange={(e) => setEditedDescription(e.target.value)}
-                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-800 focus:outline-none focus:border-indigo-500 font-mono"
+                onChange={setEditedDescription}
+                placeholder="Describe the task. Select text and use the toolbar to format."
+                minHeight={120}
               />
             ) : (
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 text-xs text-slate-700 leading-relaxed min-h-[100px]">
@@ -1645,24 +1646,31 @@ export function TaskDetailPage() {
                     })()
                   : '';
                 return (
-                  <input
-                    type="date"
-                    value={inputValue}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      if (!v) {
-                        updateTaskMutation.mutate({ due_date: null });
-                        return;
-                      }
-                      const [y, m, d] = v.split('-').map(Number);
-                      const prev = task.due_date ? new Date(task.due_date) : null;
-                      const hh = prev ? prev.getHours() : 18;
-                      const mm = prev ? prev.getMinutes() : 0;
-                      const dt = new Date(y, m - 1, d, hh, mm, 0, 0);
-                      updateTaskMutation.mutate({ due_date: dt.toISOString() });
-                    }}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-indigo-500"
-                  />
+                  <>
+                    <input
+                      type="date"
+                      value={inputValue}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (!v) {
+                          updateTaskMutation.mutate({ due_date: null });
+                          return;
+                        }
+                        const [y, m, d] = v.split('-').map(Number);
+                        const prev = task.due_date ? new Date(task.due_date) : null;
+                        const hh = prev ? prev.getHours() : 18;
+                        const mm = prev ? prev.getMinutes() : 0;
+                        const dt = new Date(y, m - 1, d, hh, mm, 0, 0);
+                        updateTaskMutation.mutate({ due_date: dt.toISOString() });
+                      }}
+                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-indigo-500"
+                    />
+                    {task.is_recurring && task.recurrence_active !== false && (
+                      <p className="text-[10px] text-amber-600 font-medium flex items-center gap-1 mt-1">
+                        <Repeat size={11} /> Changing the date stops this recurring task — no further copies will be created.
+                      </p>
+                    )}
+                  </>
                 );
               })()}
             </div>

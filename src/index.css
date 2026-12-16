@@ -4,6 +4,28 @@
   background: linear-gradient(135deg, #023b77, #039583);
 }
 
+/* Placeholder for the empty WYSIWYG (contentEditable) description editor */
+.rt-editor:empty::before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+  pointer-events: none;
+}
+.rt-editor ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.rt-editor ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+}
+.rt-editor code {
+  background: #f1f5f9;
+  border-radius: 0.25rem;
+  padding: 0.05rem 0.3rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+
 /* =========================================================
    FullCalendar Custom Styling & High-Contrast Overrides
    ========================================================= */
