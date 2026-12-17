@@ -199,33 +199,27 @@ export function ProjectsPage() {
                 </div>
               </div>
 
-              {/* Team */}
-              <div>
-                <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1">
-                  <Users size={12} /> Team ({p.members.length})
-                </p>
+              {/* Team — count + avatars only; full member list is shown inside the project */}
+              <div className="flex items-center gap-2 text-slate-500">
+                <Users size={13} className="shrink-0" />
                 {p.members.length === 0 ? (
-                  <p className="text-xs text-slate-400">No employees added yet.</p>
+                  <span className="text-xs text-slate-400">No employees added yet.</span>
                 ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {p.members.slice(0, 8).map((m) => (
-                      <span
-                        key={m.id}
-                        title={`${m.name} — ${m.designation}`}
-                        className="inline-flex items-center gap-1.5 pl-0.5 pr-2 py-0.5 rounded-full bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-700"
-                      >
-                        <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-[9px] font-bold flex items-center justify-center">
+                  <>
+                    <div className="flex -space-x-1.5">
+                      {p.members.slice(0, 5).map((m) => (
+                        <span
+                          key={m.id}
+                          className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-[9px] font-bold flex items-center justify-center ring-2 ring-white"
+                        >
                           {initials(m.name)}
                         </span>
-                        <span className="max-w-[110px] truncate">{m.name}</span>
-                      </span>
-                    ))}
-                    {p.members.length > 8 && (
-                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[11px] font-bold text-slate-600">
-                        +{p.members.length - 8}
-                      </span>
-                    )}
-                  </div>
+                      ))}
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-600">
+                      {p.members.length} member{p.members.length === 1 ? '' : 's'}
+                    </span>
+                  </>
                 )}
               </div>
 

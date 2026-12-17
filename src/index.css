@@ -26,6 +26,15 @@
   font-size: 0.9em;
 }
 
+/* Images shared inside chat message bubbles */
+.msg-content img {
+  max-width: min(260px, 100%);
+  height: auto;
+  border-radius: 0.6rem;
+  margin-top: 0.25rem;
+  display: block;
+}
+
 /* =========================================================
    FullCalendar Custom Styling & High-Contrast Overrides
    ========================================================= */

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -24,6 +24,7 @@ import {
   GitBranch,
   FolderKanban,
   Repeat,
+  Users,
 } from 'lucide-react';
 
 import { apiClient } from '../api/client';
@@ -59,6 +60,9 @@ export function TasksPage() {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [priorityFilter, setPriorityFilter] = useState<string>('ALL');
   const [assigneeFilter, setAssigneeFilter] = useState<string>('');
+  // Sort order for the task list. Defaults to showing completed tasks first, as requested.
+  type SortMode = 'completed_first' | 'newest' | 'due_soon' | 'priority';
+  const [sortBy, setSortBy] = useState<SortMode>('completed_first');
   // Project filter: '' = all projects, 'none' = tasks without a project, else a project id.
   // Kept in the URL (?project=...) so the Projects page can link straight to a project's tasks.
   const projectFilter = searchParams.get('project') || '';
@@ -71,6 +75,9 @@ export function TasksPage() {
   // Opening a project's tasks shows everything in it you can see, not only your own.
   const [viewScope, setViewScope] = useState<'assigned_by_me' | 'my' | 'all'>(projectFilter ? 'all' : 'my');
   const { projects } = useProjects();
+  // When viewing a single project's tasks, its team members are shown on demand here.
+  const activeProject = projectFilter ? projects.find((p) => p.id === projectFilter) : undefined;
+  const [showTeam, setShowTeam] = useState(false);
 
   // Fetch Users for Assignee dropdown
   const { data: usersData } = useQuery<{ users: User[] }>({
@@ -233,7 +240,41 @@ export function TasksPage() {
     }
   };
 
-  const tasksList = tasksData?.tasks || [];
+  const rawTasks = tasksData?.tasks || [];
+
+  // Apply the chosen sort order client-side.
+  const tasksList = useMemo(() => {
+    const PRIORITY_RANK: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+    const ms = (v?: string | Date | null) => (v ? new Date(v).getTime() : 0);
+    const list = [...rawTasks];
+    switch (sortBy) {
+      case 'completed_first':
+        // COMPLETED tasks on top (most recently completed first); everything else below,
+        // newest first.
+        return list.sort((a, b) => {
+          const aDone = a.status === 'COMPLETED' ? 1 : 0;
+          const bDone = b.status === 'COMPLETED' ? 1 : 0;
+          if (aDone !== bDone) return bDone - aDone;
+          if (aDone) return ms(b.completed_at) - ms(a.completed_at);
+          return ms(b.created_at) - ms(a.created_at);
+        });
+      case 'newest':
+        return list.sort((a, b) => ms(b.created_at) - ms(a.created_at));
+      case 'due_soon':
+        // Earliest due date first; tasks with no due date go last.
+        return list.sort((a, b) => {
+          const am = a.due_date ? ms(a.due_date) : Infinity;
+          const bm = b.due_date ? ms(b.due_date) : Infinity;
+          return am - bm;
+        });
+      case 'priority':
+        return list.sort(
+          (a, b) => (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9)
+        );
+      default:
+        return list;
+    }
+  }, [rawTasks, sortBy]);
 
   // Kanban Columns Definition
   const kanbanColumns: { title: string; statuses: TaskStatus[]; targetStatus: TaskStatus; color: string; bg: string }[] = [
@@ -427,6 +468,21 @@ export function TasksPage() {
             <option value="LOW">Low</option>
           </select>
 
+          {/* Sort Order */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-400 font-medium whitespace-nowrap">Sort:</span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortMode)}
+              className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-700 focus:outline-none focus:border-indigo-500"
+            >
+              <option value="completed_first">Completed first</option>
+              <option value="newest">Newest first</option>
+              <option value="due_soon">Due date (soonest)</option>
+              <option value="priority">Priority (highest)</option>
+            </select>
+          </div>
+
           {/* Assignee Filter */}
           {accessibleUsers.length > 1 && (
             <select
@@ -461,6 +517,70 @@ export function TasksPage() {
           )}
         </div>
       </div>
+
+      {/* Project banner — shows which project's tasks you're inside, with its team on demand */}
+      {activeProject && (
+        <div className="bg-white p-4 rounded-2xl border border-indigo-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="p-2 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100 shrink-0">
+              <FolderKanban size={18} />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-slate-900 truncate">{activeProject.name}</h2>
+              <p className="text-[11px] text-slate-500">{activeProject.members.length} team member{activeProject.members.length === 1 ? '' : 's'}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowTeam(true)}
+            className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold border border-indigo-100 inline-flex items-center gap-1.5 shrink-0"
+          >
+            <Users size={14} /> Team members
+          </button>
+        </div>
+      )}
+
+      {/* Project Team Modal */}
+      {showTeam && activeProject && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => setShowTeam(false)}
+        >
+          <div
+            className="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full max-h-[85dvh] sm:max-h-[80vh] flex flex-col border border-slate-200 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50/70 shrink-0">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Users size={16} className="text-indigo-600" /> {activeProject.name} — Team ({activeProject.members.length})
+              </h3>
+              <button
+                onClick={() => setShowTeam(false)}
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto space-y-2 flex-1">
+              {activeProject.members.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-8">No employees on this project yet.</p>
+              ) : (
+                activeProject.members.map((m) => (
+                  <div key={m.id} className="flex items-center gap-3 p-2.5 rounded-xl border border-slate-100 bg-slate-50">
+                    <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                      {m.name.split(' ').filter(Boolean).slice(0, 2).map((x) => x[0]?.toUpperCase()).join('')}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 truncate">{m.name}</p>
+                      <p className="text-[11px] text-slate-500 truncate">{m.designation} • {m.department}</p>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* LIST VIEW */}
       {viewMode === 'list' && (

@@ -14,13 +14,45 @@ import {
   Shield,
   Circle,
   AlertCircle,
-  Users
+  Users,
+  Image as ImageIcon
 } from 'lucide-react';
 
 import { apiClient } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { User } from '../types';
 import { roleLabel } from '../utils/labels';
+import { showToast } from '../store/toastStore';
+
+// Reads an image file, scales it down (longest side ≤ 1280px) and re-encodes it as a compact
+// JPEG data URL so it can travel inside a chat message's HTML without bloating the database.
+// Transparent areas are flattened onto white (JPEG has no alpha).
+function compressImageToDataUrl(file: File, maxSide = 1280, quality = 0.8): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the image file'));
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = () => reject(new Error('That file is not a readable image'));
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return reject(new Error('Image processing is not supported in this browser'));
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 interface ConversationParticipant {
   id: string;
@@ -75,6 +107,8 @@ export function MessagingPage() {
   const [groupMemberIds, setGroupMemberIds] = useState<string[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const [imgBusy, setImgBusy] = useState(false);
 
   // Fetch Conversations List
   const { data: conversations = [], isLoading: isLoadingConversations } = useQuery<Conversation[]>({
@@ -211,6 +245,30 @@ export function MessagingPage() {
     e.preventDefault();
     if (!messageInput.trim() || !selectedConversationId) return;
     sendMessageMutation.mutate(messageInput.trim());
+  };
+
+  const handleImageSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-picking the same file later
+    if (!file || !selectedConversationId) return;
+    if (!file.type.startsWith('image/')) {
+      showToast({ type: 'error', title: 'Not an image', message: 'Please choose an image file (JPG, PNG, …).' });
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      showToast({ type: 'error', title: 'Image too large', message: 'Please choose an image under 15 MB.' });
+      return;
+    }
+    setImgBusy(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      // Sent as HTML; the server sanitiser keeps <img> with data: URLs, and the thread renders it.
+      sendMessageMutation.mutate(`<img src="${dataUrl}" alt="shared image" />`);
+    } catch (err: any) {
+      showToast({ type: 'error', title: 'Could not send image', message: err?.message || 'Please try another image.' });
+    } finally {
+      setImgBusy(false);
+    }
   };
 
   // Filter conversations
@@ -448,7 +506,7 @@ export function MessagingPage() {
                           }`}
                         >
                           <div
-                            className="prose prose-xs max-w-none break-words"
+                            className="prose prose-xs max-w-none break-words msg-content"
                             dangerouslySetInnerHTML={{ __html: msg.content }}
                           />
                         </div>
@@ -467,6 +525,26 @@ export function MessagingPage() {
 
               {/* Send Box */}
               <form onSubmit={handleSendMessage} className="p-4 border-t border-slate-200 bg-white flex items-center gap-3">
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageSelected}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={imgBusy || sendMessageMutation.isPending}
+                  title="Send an image"
+                  className="p-3 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-2xl border border-slate-200 transition-all disabled:opacity-40 shrink-0"
+                >
+                  {imgBusy ? (
+                    <span className="w-4 h-4 border-2 border-slate-300 border-t-slate-600 rounded-full animate-spin block" />
+                  ) : (
+                    <ImageIcon size={16} />
+                  )}
+                </button>
                 <input
                   type="text"
                   value={messageInput}
