@@ -384,7 +384,7 @@ class InMemoryDatabase {
         email: 'hr@greenovation.co',
         phone: '9607999942',
         employee_no: 'GPPL12',
-        designation: 'HR Executive',
+        designation: 'HR Head',
         department: 'HR',
         location: 'Yerwada',
         date_of_joining: '2026-05-21',
