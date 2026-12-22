@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 
 import { apiClient } from '../api/client';
+import { VoiceInputButton, appendSpoken } from '../components/VoiceInputButton';
 import { showToast } from '../store/toastStore';
 import { useAuthStore } from '../store/authStore';
 import { TodoItem, TodoList, TodoStep } from '../types';
@@ -745,6 +746,7 @@ export function TodosPage() {
                     onChange={(e) => setQuickTitle(e.target.value)}
                     className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden"
                   />
+                  <VoiceInputButton onText={(spoken) => setQuickTitle((prev) => appendSpoken(prev, spoken))} />
                   <button
                     type="submit"
                     disabled={!quickTitle.trim() || createTodoMutation.isPending}
@@ -940,13 +942,21 @@ export function TodosPage() {
           {/* Drawer Content */}
           <div className="flex-1 overflow-y-auto p-5 space-y-6">
             {/* Title Edit */}
-            <div>
+            <div className="relative">
               <input
                 type="text"
                 value={selectedTodo.title}
                 onChange={(e) => setSelectedTodo({ ...selectedTodo, title: e.target.value })}
                 onBlur={() => updateTodoMutation.mutate({ id: selectedTodo.id, data: { title: selectedTodo.title } })}
-                className="w-full text-base font-bold text-slate-900 border-b border-slate-200 focus:border-indigo-600 pb-2 focus:outline-hidden"
+                className="w-full pr-32 text-base font-bold text-slate-900 border-b border-slate-200 focus:border-indigo-600 pb-2 focus:outline-hidden"
+              />
+              <VoiceInputButton
+                className="absolute right-0 top-0"
+                onText={(spoken) => {
+                  const title = appendSpoken(selectedTodo.title, spoken);
+                  setSelectedTodo({ ...selectedTodo, title });
+                  updateTodoMutation.mutate({ id: selectedTodo.id, data: { title } });
+                }}
               />
             </div>
 
@@ -1106,14 +1116,24 @@ export function TodosPage() {
                 <FileText size={14} className="text-slate-400" />
                 <span>Notes</span>
               </label>
-              <textarea
-                rows={4}
-                placeholder="Add notes or details..."
-                value={selectedTodo.notes || ''}
-                onChange={(e) => setSelectedTodo({ ...selectedTodo, notes: e.target.value })}
-                onBlur={() => updateTodoMutation.mutate({ id: selectedTodo.id, data: { notes: selectedTodo.notes } })}
-                className="w-full text-xs p-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-indigo-500 font-medium"
-              />
+              <div className="relative">
+                <textarea
+                  rows={4}
+                  placeholder="Add notes or details..."
+                  value={selectedTodo.notes || ''}
+                  onChange={(e) => setSelectedTodo({ ...selectedTodo, notes: e.target.value })}
+                  onBlur={() => updateTodoMutation.mutate({ id: selectedTodo.id, data: { notes: selectedTodo.notes } })}
+                  className="w-full text-xs p-3 pr-32 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:border-indigo-500 font-medium"
+                />
+                <VoiceInputButton
+                  className="absolute right-1.5 top-1.5"
+                  onText={(spoken) => {
+                    const notes = appendSpoken(selectedTodo.notes || '', spoken);
+                    setSelectedTodo({ ...selectedTodo, notes });
+                    updateTodoMutation.mutate({ id: selectedTodo.id, data: { notes } });
+                  }}
+                />
+              </div>
             </div>
           </div>
         </div>

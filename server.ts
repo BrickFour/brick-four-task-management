@@ -103,18 +103,32 @@ export function createApp() {
     ? process.env.CORS_ALLOWLIST.split(',').map((s) => s.trim())
     : undefined;
 
+  // Same-origin requests are always allowed: browsers attach an Origin header even when a page
+  // loads its own module scripts (Vite's /src/*.tsx, /@vite/client), so without this a
+  // CORS_ALLOWLIST that lists only the deployed URL made every script 500 on localhost →
+  // blank page. Same-origin traffic isn't cross-origin, so the allowlist still guards the rest.
+  const isSameOrigin = (origin: string, host?: string) => {
+    try {
+      return !!host && new URL(origin).host === host;
+    } catch {
+      return false;
+    }
+  };
+
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin || !corsAllowlist || corsAllowlist.includes(origin)) {
-          callback(null, true);
-        } else {
-          callback(new Error(`CORS origin '${origin}' not allowed by allowlist policy`));
-        }
-      },
-      credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+    cors((req, callback) => {
+      const origin = req.headers.origin;
+      const allowed =
+        !origin || !corsAllowlist || corsAllowlist.includes(origin) || isSameOrigin(origin, req.headers.host);
+      if (!allowed) {
+        return callback(new Error(`CORS origin '${origin}' not allowed by allowlist policy`));
+      }
+      callback(null, {
+        origin: true,
+        credentials: true,
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+      });
     })
   );
 
@@ -2661,7 +2675,11 @@ async function startServer() {
 
   // Vite Middleware in Dev Mode with fallback
   const distPath = path.join(process.cwd(), 'dist');
-  if (process.env.NODE_ENV === 'production' && fs.existsSync(path.join(distPath, 'index.html'))) {
+  // `npm run dev` passes --dev: always serve the live Vite app, even if .env says
+  // NODE_ENV=production and an old dist/ build is lying around (that combination served a
+  // stale dist/index.html whose JS bundle no longer existed -> blank page).
+  const forceDev = process.argv.includes('--dev');
+  if (!forceDev && process.env.NODE_ENV === 'production' && fs.existsSync(path.join(distPath, 'index.html'))) {
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));

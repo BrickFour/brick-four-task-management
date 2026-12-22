@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 
 import { apiClient } from '../api/client';
+import { VoiceInputButton, appendSpoken } from '../components/VoiceInputButton';
 import { useAuthStore } from '../store/authStore';
 import { User } from '../types';
 import { roleLabel } from '../utils/labels';
@@ -545,13 +546,19 @@ export function MessagingPage() {
                     <ImageIcon size={16} />
                   )}
                 </button>
+                <div className="relative flex-1 min-w-0">
                 <input
                   type="text"
                   value={messageInput}
                   onChange={(e) => setMessageInput(e.target.value)}
                   placeholder={`Message ${conversationTitle(activeConversation)}...`}
-                  className="flex-1 px-4 py-3 bg-slate-50 focus:bg-white border border-slate-200 rounded-2xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                  className="w-full pl-4 pr-32 py-3 bg-slate-50 focus:bg-white border border-slate-200 rounded-2xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                 />
+                <VoiceInputButton
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                  onText={(spoken) => setMessageInput((prev) => appendSpoken(prev, spoken))}
+                />
+                </div>
                 <button
                   type="submit"
                   disabled={sendMessageMutation.isPending || !messageInput.trim()}

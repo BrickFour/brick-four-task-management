@@ -24,6 +24,7 @@ import { AttachmentPicker } from './AttachmentPicker';
 import { TaskPriority } from '../types';
 import { useProjects } from '../hooks/useProjects';
 import { RichTextEditor } from './RichTextEditor';
+import { VoiceInputButton, appendSpoken } from './VoiceInputButton';
 
 interface CreateTaskModalProps {
   isOpen: boolean;
@@ -328,18 +329,24 @@ export function CreateTaskModal({ isOpen, onClose, defaultProjectId = '' }: Crea
               <span>{createMode === 'PROJECT' ? 'Group Task Title' : 'Task Title'}</span>
               <span className="text-red-500">*</span>
             </label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={
-                createMode === 'PROJECT'
-                  ? 'e.g., Q1 Client Onboarding Rollout'
-                  : 'e.g., Upgrade API Authentication Middleware & Tokens'
-              }
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-            />
+            <div className="relative">
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={
+                  createMode === 'PROJECT'
+                    ? 'e.g., Q1 Client Onboarding Rollout'
+                    : 'e.g., Upgrade API Authentication Middleware & Tokens'
+                }
+                className="w-full pl-4 pr-32 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+              />
+              <VoiceInputButton
+                className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                onText={(spoken) => setTitle((prev) => appendSpoken(prev, spoken))}
+              />
+            </div>
           </div>
 
           {/* Project (optional) */}
@@ -376,6 +383,7 @@ export function CreateTaskModal({ isOpen, onClose, defaultProjectId = '' }: Crea
               value={description}
               onChange={setDescription}
               placeholder="Enter detailed task instructions or acceptance criteria. Select text and use the toolbar to format."
+              voice
             />
           </div>
 

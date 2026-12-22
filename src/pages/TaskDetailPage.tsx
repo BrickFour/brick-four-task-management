@@ -816,6 +816,7 @@ export function TaskDetailPage() {
                 onChange={setEditedDescription}
                 placeholder="Describe the task. Select text and use the toolbar to format."
                 minHeight={120}
+                voice
               />
             ) : (
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 text-xs text-slate-700 leading-relaxed min-h-[100px]">

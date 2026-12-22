@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, Calendar, Clock, MapPin, AlignLeft, Users, Check, Tag, Link2 } from 'lucide-react';
 import { apiClient } from '../api/client';
+import { VoiceInputButton, appendSpoken } from './VoiceInputButton';
 import { showToast } from '../store/toastStore';
 import { EventType, User, Task } from '../types';
 import { COLOR_SWATCHES, EVENT_CATEGORIES, getCategoryColor } from '../utils/calendarConfig';
@@ -247,14 +248,20 @@ export const CreateCalendarEventModal: React.FC<CreateCalendarEventModalProps> =
             <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
               Event Title <span className="text-rose-500">*</span>
             </label>
+            <div className="relative">
             <input
               type="text"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Q3 Architecture Strategy Sync"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm font-medium text-slate-900 placeholder:text-slate-400"
+              className="w-full pl-3.5 pr-32 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm font-medium text-slate-900 placeholder:text-slate-400"
             />
+            <VoiceInputButton
+              className="absolute right-1.5 top-1/2 -translate-y-1/2"
+              onText={(spoken) => setTitle((prev) => appendSpoken(prev, spoken))}
+            />
+            </div>
           </div>
 
           {/* Event Type & All Day */}
@@ -431,13 +438,19 @@ export const CreateCalendarEventModal: React.FC<CreateCalendarEventModalProps> =
             <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
               Description / Notes
             </label>
-            <textarea
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Add agenda, meeting link notes, or objectives..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-medium text-slate-800 placeholder:text-slate-400"
-            />
+            <div className="relative">
+              <textarea
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Add agenda, meeting link notes, or objectives..."
+                className="w-full pl-3.5 pr-32 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-medium text-slate-800 placeholder:text-slate-400"
+              />
+              <VoiceInputButton
+                className="absolute right-1.5 top-1.5"
+                onText={(spoken) => setDescription((prev) => appendSpoken(prev, spoken))}
+              />
+            </div>
           </div>
 
           {/* Action Buttons */}

@@ -85,6 +85,14 @@ async function rawRequest(path: string, init: { method?: string; body?: unknown;
 async function login() {
   const { email, password } = config();
   const res = await rawRequest('/api/auth/login', { method: 'POST', body: { email, password }, auth: false });
+  if (res.status >= 500) {
+    // The dashboard itself is down (e.g. "The database is currently unavailable") — not a credentials problem.
+    throw new AppError(
+      `The Compliance Dashboard is not responding right now (${res.json?.error || `HTTP ${res.status}`}). This is a problem on the dashboard's side — please try again later.`,
+      503,
+      'COMPLIANCE_UNAVAILABLE'
+    );
+  }
   if (!res.ok || !res.json?.token) {
     throw new AppError(
       `Could not sign in to the Compliance Dashboard (${res.json?.error || res.status}). Check COMPLIANCE_EMAIL / COMPLIANCE_PASSWORD.`,

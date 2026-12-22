@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 
 import { apiClient } from '../api/client';
+import { VoiceInputButton, appendSpoken } from '../components/VoiceInputButton';
 import { ProjectStatus, ProjectWithStats, User } from '../types';
 import { useProjects, PROJECT_STATUS_LABELS, PROJECT_STATUS_STYLES } from '../hooks/useProjects';
 import { showToast } from '../store/toastStore';
@@ -382,23 +383,35 @@ function ProjectFormModal({ project, onClose }: { project: ProjectWithStats | nu
               <label className="text-xs font-bold text-slate-700">
                 Project Name <span className="text-red-500">*</span>
               </label>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Satara Site Development"
-                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-indigo-500"
-              />
+              <div className="relative">
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g., Satara Site Development"
+                  className="w-full pl-4 pr-32 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-indigo-500"
+                />
+                <VoiceInputButton
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                  onText={(spoken) => setName((prev) => appendSpoken(prev, spoken))}
+                />
+              </div>
             </div>
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700">Description</label>
-              <textarea
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="What is this project about?"
-                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-500 resize-none"
-              />
+              <div className="relative">
+                <textarea
+                  rows={3}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="What is this project about?"
+                  className="w-full pl-4 pr-32 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-500 resize-none"
+                />
+                <VoiceInputButton
+                  className="absolute right-1.5 top-1.5"
+                  onText={(spoken) => setDescription((prev) => appendSpoken(prev, spoken))}
+                />
+              </div>
             </div>
 
             <div className="space-y-1.5">

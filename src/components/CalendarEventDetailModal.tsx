@@ -17,6 +17,7 @@ import {
   Check,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
+import { VoiceInputButton, appendSpoken } from './VoiceInputButton';
 import { showToast } from '../store/toastStore';
 import { UnifiedCalendarEvent, InviteStatus } from '../types';
 import { useAuthStore } from '../store/authStore';
@@ -219,12 +220,18 @@ export const CalendarEventDetailModal: React.FC<CalendarEventDetailModalProps> =
                   {event.title}
                 </h3>
               ) : (
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full text-lg font-semibold px-2.5 py-1 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="w-full text-lg font-semibold pl-2.5 pr-32 py-1 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <VoiceInputButton
+                    className="absolute right-1 top-1/2 -translate-y-1/2"
+                    onText={(spoken) => setTitle((prev) => appendSpoken(prev, spoken))}
+                  />
+                </div>
               )}
             </div>
 
@@ -272,12 +279,18 @@ export const CalendarEventDetailModal: React.FC<CalendarEventDetailModalProps> =
                   {event.description}
                 </p>
               ) : (
-                <textarea
-                  rows={3}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="w-full text-xs p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
+                <div className="relative">
+                  <textarea
+                    rows={3}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    className="w-full text-xs p-2.5 pr-32 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <VoiceInputButton
+                    className="absolute right-1.5 top-1.5"
+                    onText={(spoken) => setDescription((prev) => appendSpoken(prev, spoken))}
+                  />
+                </div>
               )}
             </div>
           )}

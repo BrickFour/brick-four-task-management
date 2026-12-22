@@ -1,11 +1,14 @@
 import React, { useRef, useEffect } from 'react';
 import { Bold, Italic, List, Code } from 'lucide-react';
+import { VoiceInputButton, appendSpokenHtml } from './VoiceInputButton';
 
 interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
   placeholder?: string;
   minHeight?: number;
+  /** Show a mic button in the toolbar that types what is spoken. */
+  voice?: boolean;
 }
 
 /**
@@ -14,7 +17,7 @@ interface RichTextEditorProps {
  * the previous behaviour, which left users staring at literal HTML. The value it emits is HTML,
  * which the task description renders (and the server sanitises on save).
  */
-export function RichTextEditor({ value, onChange, placeholder, minHeight = 112 }: RichTextEditorProps) {
+export function RichTextEditor({ value, onChange, placeholder, minHeight = 112, voice }: RichTextEditorProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   // Push the external value into the DOM only when it actually differs, so typing (which already
@@ -76,6 +79,12 @@ export function RichTextEditor({ value, onChange, placeholder, minHeight = 112 }
         <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={wrapCode} className={btn} title="Code">
           <Code size={14} />
         </button>
+        {voice && (
+          <VoiceInputButton
+            className="ml-auto"
+            onText={(spoken) => onChange(appendSpokenHtml(ref.current?.innerHTML ?? value ?? '', spoken))}
+          />
+        )}
       </div>
       <div
         ref={ref}
