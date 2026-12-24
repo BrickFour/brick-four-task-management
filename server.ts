@@ -1183,6 +1183,74 @@ export function createApp() {
     res.json(sendSuccess(enriched));
   });
 
+  // DELETE A TASK — soft delete (is_deleted + deleted_at), so the record stays in MongoDB for
+  // audit. Its delegated subtasks go with it. Only the person who created the task, or an admin.
+  apiRouter.delete('/tasks/:id', (req, res, next) => {
+    const task = tasksStore.tasks.get(req.params.id);
+    if (!task || task.is_deleted) {
+      return next(AppError.notFound(`Task with ID ${req.params.id} not found`));
+    }
+    const currentUser: User | undefined = req.fullUser || dbStore.users.get(req.user?.id || '');
+    if (!currentUser) return next(AppError.unauthorized('Authentication required'));
+    if (currentUser.role !== 'ADMIN' && task.created_by_id !== currentUser.id) {
+      return next(AppError.forbidden('Only the person who created this task, or an admin, can delete it'));
+    }
+
+    // A recurring series would otherwise just create the next copy again.
+    if (task.is_recurring) {
+      const root = findSeriesRoot(task);
+      if (root && root.recurrence_active !== false) setRecurrenceActive(root, false, currentUser);
+    }
+
+    const all = Array.from(tasksStore.tasks.values());
+    const toDelete: Task[] = [task];
+    for (let i = 0; i < toDelete.length; i++) {
+      for (const child of all) {
+        if (child.parent_task_id === toDelete[i].id && !child.is_deleted && !toDelete.includes(child)) {
+          toDelete.push(child);
+        }
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    for (const t of toDelete) {
+      t.is_deleted = true;
+      t.deleted_at = nowIso;
+      t.updated_at = nowIso;
+      tasksStore.tasks.set(t.id, t);
+      calendarStore.syncTaskDeadlineEvent(t);
+    }
+
+    tasksStore.activityLogs.unshift({
+      id: 'act-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+      task_id: task.id,
+      task_title: task.title,
+      user_id: currentUser.id,
+      user_name: currentUser.name,
+      action: 'TASK_DELETED',
+      field_name: 'task',
+      new_value: toDelete.length > 1 ? `Deleted with ${toDelete.length - 1} subtask(s)` : 'Deleted',
+      created_at: nowIso,
+    });
+
+    const notified = new Set<string>([currentUser.id]);
+    for (const t of toDelete) {
+      if (notified.has(t.assigned_to_id)) continue;
+      notified.add(t.assigned_to_id);
+      notifyUser(t.assigned_to_id, 'Task Deleted', `${currentUser.name} deleted the task "${t.title}".`, 'STATUS_CHANGED');
+    }
+
+    // The parent (if any) loses a child, so its rolled-up progress changes.
+    if (task.parent_task_id) {
+      const remaining = Array.from(tasksStore.tasks.values()).filter((t) => !t.is_deleted);
+      if (remaining.some((t) => t.id === task.parent_task_id)) {
+        propagateAndAutoComplete(task.parent_task_id, remaining, Array.from(tasksStore.checklistItems.values()));
+      }
+    }
+
+    res.json(sendSuccess({ id: task.id, deleted_count: toDelete.length }));
+  });
+
   // STOP / RESUME A RECURRING TASK SERIES — stopping means no further occurrences are
   // created; tasks already created are left exactly as they are.
   apiRouter.patch('/tasks/:id/recurrence', (req, res, next) => {

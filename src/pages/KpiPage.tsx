@@ -355,7 +355,7 @@ export function KpiPage() {
                   {onlyWithKpis ? 'No one in your team has KPIs this period.' : 'No team members match your search.'}
                 </p>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-100 max-h-[640px] overflow-y-auto overscroll-contain dashboard-scroll">
                   {team.map((row) => {
                     const isOpen = expanded.has(row.user.id);
                     const card = row.scorecard;

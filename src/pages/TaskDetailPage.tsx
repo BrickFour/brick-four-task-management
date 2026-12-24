@@ -142,6 +142,7 @@ export function TaskDetailPage() {
 
   // Modals state
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isRequestChangesOpen, setIsRequestChangesOpen] = useState(false);
   const [changesFeedback, setChangesFeedback] = useState('');
   const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
@@ -282,6 +283,29 @@ export function TaskDetailPage() {
           message: errMsg,
         });
       }
+    },
+  });
+
+  // Delete the task (soft delete on the server; its delegated subtasks go with it)
+  const deleteTaskMutation = useMutation({
+    mutationFn: async () => {
+      const res: any = await apiClient.delete(`/tasks/${id}`);
+      return res.data;
+    },
+    onSuccess: (data: any) => {
+      setIsDeleteConfirmOpen(false);
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.removeQueries({ queryKey: ['task', id] });
+      const extra = data?.deleted_count > 1 ? ` along with ${data.deleted_count - 1} subtask(s)` : '';
+      showToast({ type: 'success', title: 'Task Deleted', message: `The task was deleted${extra}.` });
+      navigate(location.state?.from || '/tasks');
+    },
+    onError: (err: any) => {
+      showToast({
+        type: 'error',
+        title: 'Delete Failed',
+        message: err?.response?.data?.error?.message || 'Could not delete this task',
+      });
     },
   });
 
@@ -637,6 +661,16 @@ export function TaskDetailPage() {
               <span>Delegate Subtask</span>
             </button>
           )}
+          {currentUser && (currentUser.role === 'ADMIN' || task.created_by_id === currentUser.id) && (
+            <button
+              onClick={() => setIsDeleteConfirmOpen(true)}
+              className="px-4 py-2 bg-white hover:bg-red-50 text-red-600 border border-red-200 rounded-xl text-xs font-bold flex items-center gap-2 transition-all"
+              title="Delete this task"
+            >
+              <Trash2 size={16} />
+              <span>Delete</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -889,7 +923,7 @@ export function TaskDetailPage() {
 
             {/* Attachments List */}
             {attachments.length > 0 && (
-              <div className="space-y-2 pt-1">
+              <div className="space-y-2 pt-1 max-h-72 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
                 {attachments.map((att) => {
                   const isImage = att.mime_type?.startsWith('image/');
                   const isPdf = att.mime_type?.includes('pdf');
@@ -1023,7 +1057,7 @@ export function TaskDetailPage() {
                       <Paperclip size={14} className="text-indigo-600" />
                       Submitted Deliverables ({currentSubmissionFiles.length})
                     </p>
-                    <div className="grid grid-cols-1 gap-2">
+                    <div className="grid grid-cols-1 gap-2 max-h-72 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
                       {currentSubmissionFiles.map((att) => (
                         <div
                           key={att.id}
@@ -1097,7 +1131,7 @@ export function TaskDetailPage() {
                     </button>
 
                     {showPreviousSubmissions && (
-                      <div className="mt-2 space-y-2 pl-2 border-l-2 border-amber-200">
+                      <div className="mt-2 space-y-2 pl-2 border-l-2 border-amber-200 max-h-64 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
                         {earlierFiles.map((att) => (
                           <div key={att.id} className="p-2.5 bg-white/80 border border-slate-200 rounded-xl flex items-center justify-between gap-2 text-xs">
                             <div className="truncate">
@@ -1717,6 +1751,21 @@ export function TaskDetailPage() {
             <p className="text-[10px] text-slate-500">
               Assigned by <span className="font-bold text-slate-700">{task.created_by_name || task.created_by_id}</span>
             </p>
+            {task.created_at && (
+              <p className="text-[10px] text-slate-500 flex items-center gap-1">
+                <Clock size={11} className="text-slate-400" />
+                Created on{' '}
+                <span className="font-bold text-slate-700">
+                  {new Date(task.created_at).toLocaleString([], {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </p>
+            )}
 
             {/* Downstream delegation: who is actually working on this */}
             {task.delegated_to && task.delegated_to.length > 0 && (
@@ -1724,7 +1773,7 @@ export function TaskDetailPage() {
                 <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider">
                   Currently Being Worked On By
                 </span>
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 max-h-64 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
                   {task.delegated_to.map((d) => (
                     <Link
                       key={d.task_id}
@@ -1953,6 +2002,45 @@ export function TaskDetailPage() {
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-xs"
               >
                 Confirm Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Task Confirm Modal */}
+      {isDeleteConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 border border-slate-200 shadow-2xl">
+            <div className="flex items-center gap-3 text-red-600">
+              <div className="p-2.5 bg-red-50 rounded-2xl border border-red-100 shrink-0">
+                <Trash2 size={22} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Delete this task?</h3>
+                <p className="text-xs text-slate-500 line-clamp-1">{task.title}</p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-2xl border border-slate-100">
+              The task will be removed for everyone, together with any subtasks delegated from it.
+              {task.is_recurring ? ' Its recurrence will also stop.' : ''} The assignee will be notified.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setIsDeleteConfirmOpen(false)}
+                disabled={deleteTaskMutation.isPending}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteTaskMutation.mutate()}
+                disabled={deleteTaskMutation.isPending}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deleteTaskMutation.isPending ? 'Deleting...' : 'Yes, delete'}
               </button>
             </div>
           </div>

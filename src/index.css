@@ -128,3 +128,19 @@
 body {
   -webkit-tap-highlight-color: transparent;
 }
+
+/* Slim scrollbar for scrolling lists inside dashboard cards */
+.dashboard-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+.dashboard-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.dashboard-scroll::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 9999px;
+}
+.dashboard-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}

@@ -408,6 +408,9 @@ export function Dashboard() {
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <CheckSquare size={18} className="text-indigo-600" />
                 <span>My Assigned Tasks</span>
+                {!!myTasks?.length && (
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">{myTasks.length}</span>
+                )}
               </h2>
               <p className="text-xs text-slate-500">Tasks directly assigned to you for execution</p>
             </div>
@@ -417,7 +420,7 @@ export function Dashboard() {
             </Link>
           </div>
 
-          <div className="space-y-3 flex-1">
+          <div className="space-y-3 h-[420px] overflow-y-auto overscroll-contain pr-1 -mr-1 dashboard-scroll">
             {isLoadingMyTasks ? (
               <div className="space-y-3 py-4">
                 {[1, 2, 3].map((i) => (
@@ -431,7 +434,7 @@ export function Dashboard() {
                 <p className="text-[11px] text-slate-400 mt-0.5">Enjoy your clear queue!</p>
               </div>
             ) : (
-              (myTasks || []).slice(0, 5).map((t) => (
+              (myTasks || []).map((t) => (
                 <Link
                   key={t.id}
                   to={`/tasks/${t.id}`}
@@ -487,6 +490,11 @@ export function Dashboard() {
                 <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                   <GitFork size={18} className="text-purple-600" />
                   <span>Delegated by Me</span>
+                  {!!delegatedTasks?.length && (
+                    <span className="px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 text-[11px] font-bold">
+                      {delegatedTasks.length}
+                    </span>
+                  )}
                 </h2>
                 <p className="text-xs text-slate-500">Tasks assigned to subordinates with rollup progress</p>
               </div>
@@ -496,7 +504,7 @@ export function Dashboard() {
               </Link>
             </div>
 
-            <div className="space-y-3 flex-1">
+            <div className="space-y-3 h-[420px] overflow-y-auto overscroll-contain pr-1 -mr-1 dashboard-scroll">
               {isLoadingDelegated ? (
                 <div className="space-y-3 py-4">
                   {[1, 2, 3].map((i) => (
@@ -510,7 +518,7 @@ export function Dashboard() {
                   <p className="text-[11px] text-slate-400 mt-0.5">Delegate tasks down your reporting line</p>
                 </div>
               ) : (
-                (delegatedTasks || []).slice(0, 5).map((t) => (
+                (delegatedTasks || []).map((t) => (
                   <Link
                     key={t.id}
                     to={`/tasks/${t.id}`}
@@ -528,7 +536,7 @@ export function Dashboard() {
                       </div>
                       <h4 className="text-xs font-bold text-slate-800 group-hover:text-purple-600 transition-colors truncate">{t.title}</h4>
                       <p className="text-[11px] text-slate-500">
-                        Assigned to: <span className="font-semibold text-slate-700">{t.assigned_to_id}</span>
+                        Assigned to: <span className="font-semibold text-slate-700">{t.assigned_to_name || t.assigned_to_id}</span>
                       </p>
                     </div>
 
@@ -619,13 +627,16 @@ export function Dashboard() {
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Bell size={18} className="text-amber-500" />
               <span>Upcoming Reminders</span>
+              {!!reminders?.length && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold">{reminders.length}</span>
+              )}
             </h2>
             <span className="text-[11px] font-semibold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
               Active Alerts
             </span>
           </div>
 
-          <div className="space-y-3 flex-1 max-h-[360px] overflow-y-auto pr-1">
+          <div className="space-y-3 h-[360px] overflow-y-auto overscroll-contain pr-1 -mr-1 dashboard-scroll">
             {isLoadingReminders ? (
               <div className="space-y-3">
                 {[1, 2, 3].map((i) => (

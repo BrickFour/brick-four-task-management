@@ -404,6 +404,8 @@ export const CalendarPage: React.FC = () => {
               // growing unbounded when a month has a lot of events — FullCalendar scrolls
               // internally past this height instead of pushing the rest of the page down.
               height={650}
+              // Month cells show a few events, then "+N more" — so a busy day never stretches the row.
+              dayMaxEvents={true}
               datesSet={(dateInfo) => {
                 setTitleHeader(dateInfo.view.title);
               }}
