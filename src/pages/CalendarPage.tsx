@@ -234,7 +234,12 @@ export const CalendarPage: React.FC = () => {
         ) : (
           <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: textColor, opacity: 0.6 }} />
         )}
-        <span className="truncate">{eventInfo.event.title}</span>
+        <span className="truncate">
+          {eventInfo.event.title}
+          {isTask && evt.assignee_names && evt.assignee_names.length > 0 && (
+            <span className="font-medium opacity-80"> · {evt.assignee_names.join(', ')}</span>
+          )}
+        </span>
       </div>
     );
   };

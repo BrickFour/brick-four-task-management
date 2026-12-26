@@ -23,6 +23,7 @@ import { showToast } from '../store/toastStore';
 import { Role, User } from '../types';
 import { EmployeeCombobox } from './EmployeeCombobox';
 import { SuggestInput } from './SuggestInput';
+import { useDepartments } from '../hooks/useDepartments';
 
 const editUserSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -111,7 +112,8 @@ export function EditUserModal({ user, isOpen, onClose }: EditUserModalProps) {
 
   // Departments/designations aren't a fixed enum — suggest whatever already exists in the
   // directory, but still allow typing a brand new one.
-  const knownDepartments = allUsers.map((u) => u.department);
+  const { data: departmentList = [] } = useDepartments();
+  const knownDepartments = [...departmentList.map((d) => d.name), ...allUsers.map((u) => u.department)];
   const knownDesignations = allUsers.map((u) => u.designation);
 
   // Reset form when modal opens with user data

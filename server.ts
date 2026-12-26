@@ -14,6 +14,8 @@ import calendarRoutes from './src/modules/calendar/calendar.routes';
 import assistantRoutes from './src/modules/assistant/assistant.routes';
 import kpiRoutes from './src/modules/kpi/kpi.routes';
 import projectsRoutes, { canSeeProject } from './src/modules/projects/projects.routes';
+import departmentsRoutes from './src/modules/departments/departments.routes';
+import speechRoutes from './src/modules/speech/speech.routes';
 import { projectsStore } from './src/db/projectsStore';
 import { setRecurrenceActive, findSeriesRoot } from './src/jobs/recurrence';
 import { calendarStore } from './src/db/calendarStore';
@@ -66,6 +68,7 @@ import {
   fetchUserByIdFromMongo,
   persistAttachment,
   fetchAttachmentsByTaskFromMongo,
+  fetchAttachmentsByTasksFromMongo,
   fetchAttachmentByIdFromMongo,
   persistDeleteAttachment,
 } from './src/db/mongodb';
@@ -150,6 +153,8 @@ export function createApp() {
   app.use('/api/v1/assistant', rateLimit(15 * 60 * 1000, 60), assistantRoutes);
   app.use('/api/v1/kpi', kpiRoutes);
   app.use('/api/v1/projects', projectsRoutes);
+  app.use('/api/v1/departments', departmentsRoutes);
+  app.use('/api/v1/speech', rateLimit(15 * 60 * 1000, 300), speechRoutes);
 
   // Router for Dashboard, Tasks, Notifications, Conversations & Reports
   const apiRouter = express.Router();
@@ -353,12 +358,39 @@ export function createApp() {
       }
     }
 
+    // A group task (several assignees) is "assigned" to its creator as a container; the real
+    // assignees are its direct subtasks. Show their names instead of the creator's. Each
+    // assignee's own copy carries the same list, so they can see who else has the task.
+    const parentTask = task.parent_task_id ? tasksStore.tasks.get(task.parent_task_id) : undefined;
+    const groupId =
+      task.task_type === 'PROJECT' ? task.id : parentTask && parentTask.task_type === 'PROJECT' ? parentTask.id : null;
+    const group_assignees = groupId
+        ? allTasks
+            .filter((c) => c.parent_task_id === groupId)
+            .map((c) => {
+              const u = dbStore.users.get(c.assigned_to_id);
+              return {
+                user_id: c.assigned_to_id,
+                user_name: u?.name || c.assigned_to_name || c.assigned_to_id,
+                department: u?.department || '',
+                task_id: c.id,
+                status: c.status,
+              };
+            })
+        : undefined;
+
     return {
       ...task,
       delegated_to,
+      group_assignees,
       project_name: projectsStore.get(task.project_id)?.name || null,
       assigned_to_department: assigneeUser?.department || null,
-      assigned_to_name: assigneeUser ? assigneeUser.name : (task as any).assigned_to_name || task.assigned_to_id,
+      assigned_to_name:
+        task.task_type === 'PROJECT' && group_assignees && group_assignees.length > 0
+          ? group_assignees.map((g) => g.user_name).join(', ')
+          : assigneeUser
+            ? assigneeUser.name
+            : (task as any).assigned_to_name || task.assigned_to_id,
       created_by_name: creatorUser ? creatorUser.name : (task as any).created_by_name || task.created_by_id,
       submission_count: task.submission_count || 0,
       last_submitted_at: task.last_submitted_at || null,
@@ -1184,7 +1216,7 @@ export function createApp() {
   });
 
   // DELETE A TASK — soft delete (is_deleted + deleted_at), so the record stays in MongoDB for
-  // audit. Its delegated subtasks go with it. Only the person who created the task, or an admin.
+  // audit. Its delegated subtasks go with it. The assigner, the assignee, or an admin.
   apiRouter.delete('/tasks/:id', (req, res, next) => {
     const task = tasksStore.tasks.get(req.params.id);
     if (!task || task.is_deleted) {
@@ -1192,8 +1224,8 @@ export function createApp() {
     }
     const currentUser: User | undefined = req.fullUser || dbStore.users.get(req.user?.id || '');
     if (!currentUser) return next(AppError.unauthorized('Authentication required'));
-    if (currentUser.role !== 'ADMIN' && task.created_by_id !== currentUser.id) {
-      return next(AppError.forbidden('Only the person who created this task, or an admin, can delete it'));
+    if (currentUser.role !== 'ADMIN' && task.created_by_id !== currentUser.id && task.assigned_to_id !== currentUser.id) {
+      return next(AppError.forbidden('Only the assigner, the assignee or an admin can delete this task'));
     }
 
     // A recurring series would otherwise just create the next copy again.
@@ -1234,6 +1266,11 @@ export function createApp() {
     });
 
     const notified = new Set<string>([currentUser.id]);
+    // When the assignee deletes it, the assigner should hear about it.
+    if (!notified.has(task.created_by_id)) {
+      notified.add(task.created_by_id);
+      notifyUser(task.created_by_id, 'Task Deleted', `${currentUser.name} deleted the task "${task.title}".`, 'STATUS_CHANGED');
+    }
     for (const t of toDelete) {
       if (notified.has(t.assigned_to_id)) continue;
       notified.add(t.assigned_to_id);
@@ -1249,6 +1286,74 @@ export function createApp() {
     }
 
     res.json(sendSuccess({ id: task.id, deleted_count: toDelete.length }));
+  });
+
+  // EVERY OCCURRENCE OF A RECURRING TASK, each with all its subtasks (any depth). Each repeat
+  // is a separate task, so without this a repeat only showed its own subtasks.
+  apiRouter.get('/tasks/:id/series', (req, res, next) => {
+    const task = tasksStore.tasks.get(req.params.id);
+    if (!task || task.is_deleted) {
+      return next(AppError.notFound(`Task with ID ${req.params.id} not found`));
+    }
+    const allUsers = Array.from(dbStore.users.values());
+    const currentUser = req.fullUser || dbStore.users.get(req.user?.id || '');
+    if (!currentUser) return next(AppError.unauthorized('Authentication required'));
+    if (!canViewTask(currentUser, task, { allUsers, getTask })) {
+      return next(AppError.forbidden('You do not have permission to view this task'));
+    }
+    if (!task.is_recurring) return res.json(sendSuccess([]));
+
+    const root = findSeriesRoot(task) || task;
+    const seriesId = root.recurrence_series_id || root.id;
+    const all = Array.from(tasksStore.tasks.values()).filter((t) => !t.is_deleted);
+    const nameOf = (id: string, fallback?: string) => dbStore.users.get(id)?.name || fallback || id;
+
+    const occurrences = all
+      .filter((t) => !t.parent_task_id && (t.id === seriesId || t.recurrence_series_id === seriesId))
+      .sort((a, b) => (b.recurrence_index || 0) - (a.recurrence_index || 0))
+      .map((occ) => {
+        // Someone who can't open the occurrence itself (e.g. one assignee of a group task)
+        // still sees the subtasks they are allowed to open.
+        const canSeeOcc = canViewTask(currentUser, occ, { allUsers, getTask });
+        const subtasks: Array<Record<string, unknown>> = [];
+        const queue: Array<{ id: string; depth: number }> = [{ id: occ.id, depth: 0 }];
+        while (queue.length > 0) {
+          const { id, depth } = queue.shift()!;
+          for (const child of all) {
+            if (child.parent_task_id !== id) continue;
+            queue.push({ id: child.id, depth: depth + 1 });
+            if (!canSeeOcc && !canViewTask(currentUser, child, { allUsers, getTask })) continue;
+            subtasks.push({
+              id: child.id,
+              title: child.title,
+              status: child.status,
+              progress_percent: child.progress_percent || 0,
+              assigned_to_id: child.assigned_to_id,
+              assigned_to_name: nameOf(child.assigned_to_id, child.assigned_to_name),
+              due_date: child.due_date || null,
+              depth: depth + 1,
+            });
+          }
+        }
+        if (!canSeeOcc && subtasks.length === 0) return null;
+        return {
+          can_open: canSeeOcc,
+          id: occ.id,
+          title: occ.title,
+          recurrence_index: occ.recurrence_index || 0,
+          start_date: occ.start_date || occ.created_at || null,
+          due_date: occ.due_date || null,
+          status: occ.status,
+          progress_percent: occ.progress_percent || 0,
+          assigned_to_name:
+            occ.task_type === 'PROJECT' ? null : nameOf(occ.assigned_to_id, occ.assigned_to_name),
+          is_current: occ.id === task.id || subtasks.some((s) => s.id === task.id),
+          subtasks,
+        };
+      })
+      .filter(Boolean);
+
+    res.json(sendSuccess(occurrences));
   });
 
   // STOP / RESUME A RECURRING TASK SERIES — stopping means no further occurrences are
@@ -1673,10 +1778,13 @@ export function createApp() {
   }>>();
 
   // Resolve a comment's attachment ids to the attachment records that still exist
-  const withCommentAttachments = <T extends { attachment_ids?: string[] }>(comment: T) => ({
+  // `known` = the task's attachments as read from MongoDB. On Vercel a file uploaded through
+  // another warm instance is not in this instance's memory, so without it other people saw the
+  // comment but not the file attached to it.
+  const withCommentAttachments = <T extends { attachment_ids?: string[] }>(comment: T, known?: AttachmentRecord[] | null) => ({
     ...comment,
     attachments: (comment.attachment_ids || [])
-      .map((attId) => attachmentsStore.getById(attId))
+      .map((attId) => attachmentsStore.getById(attId) || known?.find((a) => a.id === attId))
       .filter((a): a is AttachmentRecord => Boolean(a)),
   });
 
@@ -1712,7 +1820,11 @@ export function createApp() {
     // instance may have persisted comments this instance's in-memory map never saw.
     const fromMongo = await fetchCommentsForTaskFromMongo(req.params.id);
     const comments = fromMongo ?? taskCommentsStore.get(req.params.id) ?? [];
-    res.json(sendSuccess(comments.map(withCommentAttachments)));
+    const needsLookup = comments.some((c: any) =>
+      (c.attachment_ids || []).some((attId: string) => !attachmentsStore.getById(attId))
+    );
+    const knownAttachments = needsLookup ? await fetchAttachmentsByTaskFromMongo(req.params.id) : null;
+    res.json(sendSuccess(comments.map((c: any) => withCommentAttachments(c, knownAttachments))));
   });
 
   apiRouter.post('/tasks/:id/comments', async (req, res, next) => {
@@ -1734,14 +1846,18 @@ export function createApp() {
 
     const { content, attachment_ids } = req.body;
 
-    // Only link attachments that were uploaded to this same task
-    const linkedAttachmentIds: string[] = Array.isArray(attachment_ids)
-      ? attachment_ids.filter((attId: unknown) => {
-          if (typeof attId !== 'string') return false;
-          const att = attachmentsStore.getById(attId);
-          return Boolean(att && att.task_id === task.id);
-        })
+    // Only link attachments that were uploaded to this same task. The upload may have gone
+    // through another warm instance, so fall back to MongoDB before dropping an id.
+    const requestedIds: string[] = Array.isArray(attachment_ids)
+      ? attachment_ids.filter((attId: unknown): attId is string => typeof attId === 'string')
       : [];
+    const knownAttachments = requestedIds.some((attId) => !attachmentsStore.getById(attId))
+      ? await fetchAttachmentsByTaskFromMongo(task.id)
+      : null;
+    const linkedAttachmentIds: string[] = requestedIds.filter((attId) => {
+      const att = attachmentsStore.getById(attId) || knownAttachments?.find((a) => a.id === attId);
+      return Boolean(att && att.task_id === task.id);
+    });
 
     const text = typeof content === 'string' ? content.trim() : '';
     if (!text && linkedAttachmentIds.length === 0) {
@@ -1779,7 +1895,7 @@ export function createApp() {
       }
     });
 
-    res.status(201).json(sendSuccess(withCommentAttachments(newComment)));
+    res.status(201).json(sendSuccess(withCommentAttachments(newComment, knownAttachments)));
   });
 
   // TASK ACTIVITY LOGS
@@ -1942,6 +2058,53 @@ export function createApp() {
     const fromMongo = await fetchAttachmentsByTaskFromMongo(taskId);
     const attachments = fromMongo ?? attachmentsStore.getByTask(taskId);
     res.json(sendSuccess(attachments));
+  });
+
+  // GET /api/v1/tasks/:taskId/subtask-attachments — files uploaded in this task's subtasks
+  // (any depth). A group task's assignees each work in their own copy, so the person who
+  // assigned it would otherwise never see the files they upload.
+  apiRouter.get('/tasks/:taskId/subtask-attachments', async (req, res, next) => {
+    const task = tasksStore.tasks.get(req.params.taskId);
+    if (!task || task.is_deleted) {
+      return next(AppError.notFound(`Task with ID ${req.params.taskId} not found`));
+    }
+    const allUsers = Array.from(dbStore.users.values());
+    const currentUser = req.fullUser || dbStore.users.get(req.user?.id || '');
+    if (!currentUser) return next(AppError.unauthorized('Authentication required'));
+    if (!canViewTask(currentUser, task, { allUsers, getTask })) {
+      return next(AppError.forbidden('You do not have permission to view this task'));
+    }
+
+    const all = Array.from(tasksStore.tasks.values()).filter((t) => !t.is_deleted);
+    const descendants: Task[] = [];
+    const queue = [task.id];
+    while (queue.length > 0) {
+      const parentId = queue.shift()!;
+      for (const child of all) {
+        if (child.parent_task_id === parentId && !descendants.includes(child)) {
+          descendants.push(child);
+          queue.push(child.id);
+        }
+      }
+    }
+    if (descendants.length === 0) return res.json(sendSuccess([]));
+
+    const byId = new Map(descendants.map((t) => [t.id, t]));
+    const ids = descendants.map((t) => t.id);
+    const fromMongo = await fetchAttachmentsByTasksFromMongo(ids);
+    const records = fromMongo ?? ids.flatMap((tid) => attachmentsStore.getByTask(tid));
+    res.json(
+      sendSuccess(
+        records.map((a) => {
+          const t = byId.get(a.task_id);
+          return {
+            ...a,
+            source_task_title: t?.title || '',
+            source_assignee_name: t ? dbStore.users.get(t.assigned_to_id)?.name || t.assigned_to_id : '',
+          };
+        })
+      )
+    );
   });
 
   // GET /api/v1/attachments/:id/download

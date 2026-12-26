@@ -149,6 +149,8 @@ export interface Task {
   checklist?: TaskChecklistItem[];
   assigned_to_department?: string | null;
   delegated_to?: TaskDelegationEntry[];
+  /** Everyone a group task was assigned to (on the group task and on each assignee's copy). */
+  group_assignees?: Array<{ user_id: string; user_name: string; department: string; task_id: string; status: string }>;
 }
 
 export type ProjectStatus = 'ACTIVE' | 'ON_HOLD' | 'COMPLETED';
@@ -315,6 +317,8 @@ export interface UnifiedCalendarEvent {
   linked_task_id?: string | null;
   created_by_id?: string;
   assigned_to_id?: string;
+  /** Everyone the task is assigned to (several for a group task). */
+  assignee_names?: string[];
   assigned_by_me?: boolean;
   invitees: EventInviteeInfo[];
   can_edit: boolean;

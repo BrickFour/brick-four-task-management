@@ -1,20 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, ChevronDown } from 'lucide-react';
+import { apiClient } from '../api/client';
 
 /**
  * Dictation for a single field: tap the mic, speak, and the words are added to the field.
  * Tap "Stop" (or stay silent) to finish. Uses the browser's speech recognition (Chrome / Edge).
  *
- * The speech language (English / Hindi / Marathi) is picked from the small dropdown next to the
- * mic and remembered for every voice button in the app.
+ * "Auto" (the default) records the clip and lets the server work out the language (English,
+ * Hindi, Marathi or any other) and write it in that language's script. A fixed language can still
+ * be picked from the dropdown; that uses the browser's own recognition. The choice is remembered
+ * for every voice button in the app.
  */
 
+const AUTO = 'auto';
+const MAX_RECORD_MS = 60_000;
+
 const LANGS = [
+  { code: AUTO, short: 'Auto', label: 'Auto-detect language' },
   { code: 'en-IN', short: 'EN', label: 'English' },
   { code: 'hi-IN', short: 'हिंदी', label: 'हिंदी (Hindi)' },
   { code: 'mr-IN', short: 'मराठी', label: 'मराठी (Marathi)' },
 ];
-const STORAGE_KEY = 'voice_input_lang';
+// New key so everyone starts on Auto, whatever they picked before.
+const STORAGE_KEY = 'voice_input_lang_v2';
 const LANG_EVENT = 'voice-input-lang-change';
 
 function getCtor(): any {
@@ -22,9 +30,38 @@ function getCtor(): any {
   return (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null;
 }
 
+function canRecord(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof (window as any).MediaRecorder !== 'undefined' &&
+    !!navigator.mediaDevices?.getUserMedia
+  );
+}
+
 function readLang(): string {
   const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
-  return LANGS.some((l) => l.code === saved) ? (saved as string) : 'en-IN';
+  const fallback = canRecord() ? AUTO : 'en-IN';
+  if (!LANGS.some((l) => l.code === saved)) return fallback;
+  if (saved === AUTO && !canRecord()) return 'en-IN';
+  if (saved !== AUTO && !getCtor()) return fallback;
+  return saved as string;
+}
+
+function pickMime(): string {
+  const MR = (window as any).MediaRecorder;
+  for (const t of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) {
+    if (MR.isTypeSupported?.(t)) return t;
+  }
+  return '';
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] || '');
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
 }
 
 /** Adds dictated text to plain text, with a space in between. */
@@ -60,11 +97,14 @@ interface VoiceInputButtonProps {
 }
 
 export function VoiceInputButton({ onText, className = '', disabled }: VoiceInputButtonProps) {
-  const [supported] = useState(() => !!getCtor());
+  const [supported] = useState(() => !!getCtor() || canRecord());
   const [lang, setLang] = useState(readLang);
   const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const recRef = useRef<any>(null);
+  // Auto mode: the active MediaRecorder, its mic stream and the 60 s safety timer.
+  const mediaRef = useRef<{ recorder: any; stream: MediaStream; timer: number; cancelled: boolean } | null>(null);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
 
@@ -75,8 +115,23 @@ export function VoiceInputButton({ onText, className = '', disabled }: VoiceInpu
     return () => window.removeEventListener(LANG_EVENT, sync);
   }, []);
 
+  const releaseMedia = (cancel: boolean) => {
+    const m = mediaRef.current;
+    if (!m) return;
+    m.cancelled = m.cancelled || cancel;
+    window.clearTimeout(m.timer);
+    if (m.recorder.state !== 'inactive') m.recorder.stop();
+    m.stream.getTracks().forEach((t) => t.stop());
+  };
+
   // Stop listening when the field disappears (modal closed, page changed).
-  useEffect(() => () => recRef.current?.abort?.(), []);
+  useEffect(
+    () => () => {
+      recRef.current?.abort?.();
+      releaseMedia(true);
+    },
+    []
+  );
 
   // Hide the error hint after a few seconds.
   useEffect(() => {
@@ -93,13 +148,71 @@ export function VoiceInputButton({ onText, className = '', disabled }: VoiceInpu
     window.dispatchEvent(new Event(LANG_EVENT));
     if (listening) {
       recRef.current?.abort?.();
+      releaseMedia(true);
       setListening(false);
     }
   };
 
-  const stop = () => recRef.current?.stop?.();
+  const stop = () => {
+    if (mediaRef.current) releaseMedia(false);
+    else recRef.current?.stop?.();
+  };
+
+  // Auto mode: record, then let the server detect the language and transcribe.
+  const startAuto = async () => {
+    setError(null);
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e: any) {
+      setError(
+        e?.name === 'NotAllowedError' || e?.name === 'SecurityError'
+          ? 'Microphone is blocked. Allow it in your browser settings.'
+          : 'Could not start the microphone.'
+      );
+      return;
+    }
+    const mime = pickMime();
+    const MR = (window as any).MediaRecorder;
+    const recorder = mime ? new MR(stream, { mimeType: mime }) : new MR(stream);
+    const chunks: Blob[] = [];
+    const entry = { recorder, stream, timer: 0, cancelled: false };
+    recorder.ondataavailable = (e: any) => e.data && e.data.size > 0 && chunks.push(e.data);
+    recorder.onstop = async () => {
+      if (mediaRef.current === entry) mediaRef.current = null;
+      stream.getTracks().forEach((t) => t.stop());
+      setListening(false);
+      if (entry.cancelled) return;
+      const type = (recorder.mimeType || mime || 'audio/webm').split(';')[0];
+      const blob = new Blob(chunks, { type });
+      if (blob.size < 1500) {
+        setError('Didn’t hear anything. Tap the mic and speak.');
+        return;
+      }
+      setTranscribing(true);
+      try {
+        const audio_base64 = await blobToBase64(blob);
+        const res: any = await apiClient.post('/speech/transcribe', { audio_base64, mime_type: type });
+        const text = String(res?.data?.text || '').trim();
+        if (text) onTextRef.current(text);
+        else setError('Didn’t catch that. Please try again.');
+      } catch (err: any) {
+        setError(err?.response?.data?.error?.message || 'Could not convert speech to text. Please try again.');
+      } finally {
+        setTranscribing(false);
+      }
+    };
+    entry.timer = window.setTimeout(() => releaseMedia(false), MAX_RECORD_MS);
+    mediaRef.current = entry;
+    recorder.start();
+    setListening(true);
+  };
 
   const start = () => {
+    if (lang === AUTO) {
+      startAuto();
+      return;
+    }
     const Ctor = getCtor();
     if (!Ctor) return;
     setError(null);
@@ -160,7 +273,7 @@ export function VoiceInputButton({ onText, className = '', disabled }: VoiceInpu
           title="Speech language"
           aria-label="Speech language"
         >
-          {LANGS.map((l) => (
+          {LANGS.filter((l) => (l.code === AUTO ? canRecord() : !!getCtor())).map((l) => (
             <option key={l.code} value={l.code}>
               {l.label}
             </option>
@@ -171,7 +284,7 @@ export function VoiceInputButton({ onText, className = '', disabled }: VoiceInpu
       {/* Mic / Stop */}
       <button
         type="button"
-        disabled={disabled}
+        disabled={disabled || transcribing}
         onMouseDown={(e) => e.preventDefault()} // keep the caret/selection in the field
         onClick={() => (listening ? stop() : start())}
         className={`flex items-center gap-1.5 h-full px-2.5 rounded-r-lg text-[11px] font-bold transition-colors disabled:opacity-40 ${
@@ -180,7 +293,12 @@ export function VoiceInputButton({ onText, className = '', disabled }: VoiceInpu
         title={listening ? 'Listening… click to stop' : `Speak to type (${current.label})`}
         aria-label={listening ? 'Stop voice typing' : 'Start voice typing'}
       >
-        {listening ? (
+        {transcribing ? (
+          <>
+            <span className="w-3 h-3 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+            <span>Typing…</span>
+          </>
+        ) : listening ? (
           <>
             <span className="relative flex w-2 h-2">
               <span className="absolute inline-flex w-full h-full rounded-full bg-white opacity-75 animate-ping" />

@@ -693,6 +693,25 @@ export async function fetchAttachmentsByTaskFromMongo(taskId: string): Promise<A
   }
 }
 
+// Metadata for the attachments of several tasks at once (e.g. all subtasks of a group task).
+export async function fetchAttachmentsByTasksFromMongo(taskIds: string[]): Promise<AttachmentRecord[] | null> {
+  if (!isConnected || !attachmentsCol) return null;
+  if (taskIds.length === 0) return [];
+  try {
+    const docs = await attachmentsCol
+      .find({ task_id: { $in: taskIds } }, { projection: { data_base64: 0 } })
+      .sort({ created_at: -1 })
+      .toArray();
+    return docs.map((doc: any) => {
+      const { _id, ...rest } = doc;
+      return rest as AttachmentRecord;
+    });
+  } catch (err) {
+    console.error('[MongoDB] Failed to fetch attachments for tasks:', err);
+    return null;
+  }
+}
+
 // Fetches one attachment's full record INCLUDING its file bytes — used to self-heal a
 // download request that lands on an instance whose local disk never received this file.
 export async function fetchAttachmentByIdFromMongo(

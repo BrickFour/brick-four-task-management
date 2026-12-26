@@ -295,6 +295,25 @@ export const CalendarEventDetailModal: React.FC<CalendarEventDetailModalProps> =
             </div>
           )}
 
+          {/* Who the task is assigned to (every person, for a group task) */}
+          {isTask && event.assignee_names && event.assignee_names.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                {event.assignee_names.length > 1 ? `Assigned to ${event.assignee_names.length} people` : 'Assigned to'}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {event.assignee_names.map((n) => (
+                  <span
+                    key={n}
+                    className="px-2.5 py-1 text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 rounded-lg"
+                  >
+                    {n}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Linked Task Link */}
           {(event.linked_task_id || isTask) && (
             <div className="pt-1">

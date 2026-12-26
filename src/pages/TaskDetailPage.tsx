@@ -181,6 +181,18 @@ export function TaskDetailPage() {
     enabled: canLoadSubResources,
   });
 
+  // Files uploaded in this task's subtasks (e.g. each assignee's copy of a group task)
+  const { data: subtaskAttachments = [] } = useQuery<
+    Array<AttachmentRecord & { source_task_title: string; source_assignee_name: string }>
+  >({
+    queryKey: ['subtask-attachments', id],
+    queryFn: async () => {
+      const res: any = await apiClient.get(`/tasks/${id}/subtask-attachments`);
+      return Array.isArray(res?.data) ? res.data : [];
+    },
+    enabled: canLoadSubResources,
+  });
+
   // Fetch child subtasks for this task
   const { data: subtasks = [] } = useQuery<Task[]>({
     queryKey: ['subtasks', id],
@@ -191,6 +203,38 @@ export function TaskDetailPage() {
       return [];
     },
     enabled: canLoadSubResources,
+  });
+
+  // Recurring task: every occurrence of the series with all its subtasks
+  const { data: series = [] } = useQuery<
+    Array<{
+      id: string;
+      title: string;
+      recurrence_index: number;
+      start_date: string | null;
+      due_date: string | null;
+      status: string;
+      progress_percent: number;
+      assigned_to_name: string | null;
+      is_current: boolean;
+      can_open: boolean;
+      subtasks: Array<{
+        id: string;
+        title: string;
+        status: string;
+        progress_percent: number;
+        assigned_to_name: string;
+        due_date: string | null;
+        depth: number;
+      }>;
+    }>
+  >({
+    queryKey: ['task-series', id],
+    queryFn: async () => {
+      const res: any = await apiClient.get(`/tasks/${id}/series`);
+      return Array.isArray(res.data) ? res.data : [];
+    },
+    enabled: canLoadSubResources && Boolean(task?.is_recurring),
   });
 
   // Fetch lineage / delegation breadcrumb chain
@@ -661,7 +705,8 @@ export function TaskDetailPage() {
               <span>Delegate Subtask</span>
             </button>
           )}
-          {currentUser && (currentUser.role === 'ADMIN' || task.created_by_id === currentUser.id) && (
+          {currentUser &&
+            (currentUser.role === 'ADMIN' || task.created_by_id === currentUser.id || task.assigned_to_id === currentUser.id) && (
             <button
               onClick={() => setIsDeleteConfirmOpen(true)}
               className="px-4 py-2 bg-white hover:bg-red-50 text-red-600 border border-red-200 rounded-xl text-xs font-bold flex items-center gap-2 transition-all"
@@ -818,6 +863,76 @@ export function TaskDetailPage() {
             )}
           </div>
 
+          {/* Recurring task: all occurrences with all their subtasks */}
+          {task.is_recurring && series.length > 0 && (
+            <div className="bg-white rounded-3xl p-5 border border-slate-200 shadow-xs space-y-3">
+              <span className="text-xs font-bold text-slate-900 flex items-center gap-2">
+                <Repeat size={16} className="text-teal-600" />
+                <span>
+                  All Occurrences &amp; Subtasks ({series.length} occurrence{series.length === 1 ? '' : 's'},{' '}
+                  {series.reduce((n, o) => n + o.subtasks.length, 0)} subtasks)
+                </span>
+              </span>
+              <div className="space-y-3 max-h-[480px] overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
+                {series.map((occ) => (
+                  <div
+                    key={occ.id}
+                    className={`rounded-2xl border p-3 space-y-2 ${
+                      occ.is_current ? 'border-teal-300 bg-teal-50/40' : 'border-slate-200 bg-slate-50/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      {occ.can_open ? (
+                        <Link
+                          to={`/tasks/${occ.id}`}
+                          state={{ from: location.state?.from || location.pathname + location.search }}
+                          className="text-xs font-bold text-slate-800 hover:text-indigo-600 truncate"
+                        >
+                          #{occ.recurrence_index + 1} ·{' '}
+                          {occ.start_date ? new Date(occ.start_date).toLocaleDateString([], { day: '2-digit', month: 'short', year: 'numeric' }) : occ.title}
+                          {occ.is_current && <span className="ml-1.5 text-[10px] font-bold text-teal-700">(this one)</span>}
+                        </Link>
+                      ) : (
+                        <span className="text-xs font-bold text-slate-800 truncate">
+                          #{occ.recurrence_index + 1} ·{' '}
+                          {occ.start_date ? new Date(occ.start_date).toLocaleDateString([], { day: '2-digit', month: 'short', year: 'numeric' }) : occ.title}
+                        </span>
+                      )}
+                      <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold border shrink-0 ${getStatusBadge(occ.status as TaskStatus)}`}>
+                        {occ.status.replace('_', ' ')}
+                      </span>
+                    </div>
+                    {occ.subtasks.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 italic">No subtasks</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {occ.subtasks.map((st) => (
+                          <Link
+                            key={st.id}
+                            to={`/tasks/${st.id}`}
+                            state={{ from: location.state?.from || location.pathname + location.search }}
+                            style={{ marginLeft: `${(st.depth - 1) * 14}px` }}
+                            className="flex items-center justify-between gap-2 p-2 bg-white hover:bg-indigo-50 border border-slate-200 rounded-xl"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-bold text-slate-800 truncate">{st.title}</p>
+                              <p className="text-[10px] text-slate-500 truncate">
+                                {st.assigned_to_name} · {st.progress_percent}%
+                              </p>
+                            </div>
+                            <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold border shrink-0 ${getStatusBadge(st.status as TaskStatus)}`}>
+                              {st.status.replace('_', ' ')}
+                            </span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Description Card */}
           <div className="bg-white rounded-3xl p-5 border border-slate-200 shadow-xs space-y-3">
             <div className="flex items-center justify-between">
@@ -880,7 +995,9 @@ export function TaskDetailPage() {
                 <Paperclip size={16} className="text-indigo-600" />
                 Attachments & Deliverables
               </span>
-              <span className="text-[10px] text-slate-400 font-semibold">{attachments.length} files</span>
+              <span className="text-[10px] text-slate-400 font-semibold">
+                {attachments.length + subtaskAttachments.length} files
+              </span>
             </div>
 
             {/* Upload Zone */}
@@ -919,6 +1036,73 @@ export function TaskDetailPage() {
               <p className="text-[11px] font-semibold text-red-600 bg-red-50 p-2.5 rounded-xl border border-red-200">
                 {uploadError}
               </p>
+            )}
+
+            {/* Files uploaded by assignees in subtasks (group task copies, delegated subtasks) */}
+            {subtaskAttachments.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <p className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider">
+                  Files from subtasks ({subtaskAttachments.length})
+                </p>
+                <div className="space-y-2 max-h-72 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
+                  {subtaskAttachments.map((att) => {
+                    const isImage = att.mime_type?.startsWith('image/');
+                    const isPdf = att.mime_type?.includes('pdf');
+                    return (
+                      <div
+                        key={att.id}
+                        className="p-3 bg-indigo-50/40 border border-indigo-100 rounded-2xl flex items-center justify-between gap-2.5"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0">
+                            {isImage ? (
+                              <ImageIcon size={16} className="text-indigo-600" />
+                            ) : isPdf ? (
+                              <FileText size={16} className="text-rose-600" />
+                            ) : (
+                              <File size={16} className="text-emerald-600" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="text-xs font-bold text-slate-800 truncate">{att.file_name}</p>
+                              {att.context === 'SUBMISSION' && (
+                                <span className="px-1.5 py-0.2 bg-purple-100 text-purple-800 text-[9px] font-bold rounded border border-purple-200">
+                                  Submission
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-slate-500 truncate">
+                              {att.uploaded_by_name} · {(att.size_bytes / 1024).toFixed(1)} KB ·{' '}
+                              <Link to={`/tasks/${att.task_id}`} className="text-indigo-600 hover:underline">
+                                {att.source_assignee_name}'s copy
+                              </Link>
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {(isImage || isPdf) && (
+                            <button
+                              onClick={() => setPreviewAttachment(att)}
+                              className="p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-white rounded-lg transition-colors"
+                              title="Preview file"
+                            >
+                              <Eye size={14} />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleDownloadAttachment(att)}
+                            className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                            title="Download file"
+                          >
+                            <Download size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
             {/* Attachments List */}
@@ -1225,7 +1409,7 @@ export function TaskDetailPage() {
                             </span>
                           </div>
                           <span className="text-[10px] text-slate-400">
-                            {new Date(cmt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {new Date(cmt.created_at).toLocaleString([], { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
                         {cmt.content && <p className="text-xs text-slate-700 leading-relaxed">{cmt.content}</p>}
@@ -1307,7 +1491,7 @@ export function TaskDetailPage() {
                         <div className="flex items-center gap-1.5">
                           <span className="font-bold text-slate-900">{log.user_name}</span>
                           <span className="text-[10px] text-slate-400 font-mono">
-                            {new Date(log.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {new Date(log.created_at).toLocaleString([], { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
                         <p className="text-slate-600">
@@ -1726,7 +1910,29 @@ export function TaskDetailPage() {
               Assigned Ownership
             </span>
 
-            {assigneeUser && assigneeUser.name ? (
+            {task.task_type === 'PROJECT' && task.group_assignees && task.group_assignees.length > 0 ? (
+              <div className="space-y-1.5 max-h-64 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
+                <p className="text-[10px] font-bold text-slate-500">
+                  Assigned to {task.group_assignees.length} people
+                </p>
+                {task.group_assignees.map((g) => (
+                  <Link
+                    key={g.task_id}
+                    to={`/tasks/${g.task_id}`}
+                    className="flex items-center gap-2.5 p-2 bg-slate-50 hover:bg-indigo-50 rounded-xl border border-slate-100"
+                  >
+                    <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
+                      {(g.user_name || 'U').slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-slate-900 truncate">{g.user_name}</p>
+                      {g.department && <p className="text-[10px] text-slate-500 truncate">{g.department}</p>}
+                    </div>
+                    <span className="text-[9px] font-bold text-slate-500 shrink-0">{g.status.replace('_', ' ')}</span>
+                  </Link>
+                ))}
+              </div>
+            ) : assigneeUser && assigneeUser.name ? (
               <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-2">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
@@ -1748,6 +1954,17 @@ export function TaskDetailPage() {
               </div>
             )}
 
+            {task.task_type !== 'PROJECT' && task.group_assignees && task.group_assignees.length > 1 && (
+              <p className="text-[10px] text-slate-500">
+                Group task, also assigned to{' '}
+                <span className="font-bold text-slate-700">
+                  {task.group_assignees
+                    .filter((g) => g.task_id !== task.id)
+                    .map((g) => g.user_name)
+                    .join(', ')}
+                </span>
+              </p>
+            )}
             <p className="text-[10px] text-slate-500">
               Assigned by <span className="font-bold text-slate-700">{task.created_by_name || task.created_by_id}</span>
             </p>
@@ -2023,7 +2240,7 @@ export function TaskDetailPage() {
             </div>
             <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-2xl border border-slate-100">
               The task will be removed for everyone, together with any subtasks delegated from it.
-              {task.is_recurring ? ' Its recurrence will also stop.' : ''} The assignee will be notified.
+              {task.is_recurring ? ' Its recurrence will also stop.' : ''} The assigner and assignee will be notified.
             </p>
             <div className="flex justify-end gap-2 pt-1">
               <button

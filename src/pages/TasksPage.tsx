@@ -52,7 +52,8 @@ export function TasksPage() {
   const { is_leaf_node } = useCapabilities();
 
   // View state
-  const [viewMode, setViewMode] = useState<ViewMode>('list');
+  // Board is the default view.
+  const [viewMode, setViewMode] = useState<ViewMode>('board');
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Filters state
@@ -771,7 +772,7 @@ export function TasksPage() {
 
       {/* BOARD (KANBAN) VIEW */}
       {viewMode === 'board' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="flex gap-4 overflow-x-auto overscroll-x-contain pb-3 snap-x snap-mandatory md:snap-none dashboard-scroll">
           {kanbanColumns.map((col) => {
             const colTasks = tasksList.filter((t) => col.statuses.includes(t.status));
 
@@ -825,7 +826,7 @@ export function TasksPage() {
                     });
                   }
                 }}
-                className={`rounded-2xl p-4 border ${col.color} ${col.bg} flex flex-col min-h-[140px] max-h-[480px] md:h-[640px] md:max-h-none shadow-xs`}
+                className={`rounded-2xl p-4 border ${col.color} ${col.bg} flex flex-col shrink-0 snap-start w-[85vw] sm:w-[300px] xl:w-auto xl:flex-1 xl:min-w-[240px] h-[calc(100vh-240px)] min-h-[420px] shadow-xs`}
               >
                 <div className="flex items-center justify-between pb-3 border-b border-slate-200/60 mb-3">
                   <h3 className="text-xs font-bold uppercase tracking-wider">{col.title}</h3>
@@ -1009,7 +1010,12 @@ export function TasksPage() {
                   </h4>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                    <span className="truncate pr-2">Assignee: {getUserName(t.assigned_to_id, t.assigned_to_name)}</span>
+                    <span className="truncate pr-2" title={t.group_assignees?.map((g) => g.user_name).join(', ')}>
+                      {t.group_assignees && t.group_assignees.length > 1 ? 'Assignees' : 'Assignee'}:{' '}
+                      {t.group_assignees && t.group_assignees.length > 0
+                        ? t.group_assignees.map((g) => g.user_name).join(', ')
+                        : getUserName(t.assigned_to_id, t.assigned_to_name)}
+                    </span>
                     <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold border ${getStatusBadge(t.status)}`}>
                       {t.status.replace('_', ' ')}
                     </span>

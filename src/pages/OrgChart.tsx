@@ -48,6 +48,7 @@ import { Role, User } from '../types';
 import { EditUserModal } from '../components/EditUserModal';
 import { BrickFourLogo } from '../components/DarodeJogLogo';
 import { roleLabel } from '../utils/labels';
+import { useDepartments } from '../hooks/useDepartments';
 
 export interface OrgNode {
   id: string;
@@ -477,6 +478,7 @@ export function OrgChart() {
   const [viewMode, setViewMode] = useState<'flowchart' | 'tree'>('flowchart');
   const [searchFilter, setSearchFilter] = useState('');
   const [selectedDept, setSelectedDept] = useState<string>('ALL');
+  const { data: departmentList } = useDepartments();
   const [zoomLevel, setZoomLevel] = useState<number>(100);
   const [selectedEmployee, setSelectedEmployee] = useState<OrgNode | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -613,20 +615,26 @@ export function OrgChart() {
     changeManagerMutation.mutate({ userId: changeManagerNode.id, managerId: newManagerId });
   };
 
+  // Departments created by an admin plus those employees belong to (falls back to the
+  // original fixed list until the API answers).
   const departments = [
     'ALL',
-    'Management',
-    'Engineering',
-    'HR & Admin',
-    'Legal',
-    'Liasoning',
-    'Acquisition',
-    'Sales',
-    'Marketing',
-    'AI Support',
-    'Finance and Accounting',
-    'Purchase',
-    'Accounts',
+    ...(departmentList && departmentList.length > 0
+      ? departmentList.map((d) => d.name)
+      : [
+          'Management',
+          'Engineering',
+          'HR & Admin',
+          'Legal',
+          'Liasoning',
+          'Acquisition',
+          'Sales',
+          'Marketing',
+          'AI Support',
+          'Finance and Accounting',
+          'Purchase',
+          'Accounts',
+        ]),
   ];
 
   // Helper check for highlighting in flowchart

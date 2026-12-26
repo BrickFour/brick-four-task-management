@@ -21,6 +21,14 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/zip',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  // Older Office formats; Windows browsers also report .csv files as vnd.ms-excel.
+  'application/vnd.ms-excel',
+  'application/msword',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.ms-excel.sheet.macroenabled.12',
+  'application/x-zip-compressed',
+  'application/zip-compressed',
 ]);
 
 export interface AttachmentValidationResult {
@@ -39,7 +47,7 @@ export function validateAttachment(mimetype: string, size: number): AttachmentVa
   if (!ALLOWED_MIME_TYPES.has(mimetype.toLowerCase())) {
     return {
       valid: false,
-      error: `Unsupported file type: ${mimetype}. Allowed types include PNG, JPEG, WebP, PDF, TXT, CSV, DOCX, XLSX, ZIP.`,
+      error: `Unsupported file type: ${mimetype}. Allowed types include PNG, JPEG, WebP, PDF, TXT, CSV, Word, Excel, PowerPoint, ZIP.`,
     };
   }
 

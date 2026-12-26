@@ -26,6 +26,8 @@ import { EditUserModal } from '../components/EditUserModal';
 import { EmployeeCombobox } from '../components/EmployeeCombobox';
 import { SuggestInput } from '../components/SuggestInput';
 import { roleLabel } from '../utils/labels';
+import { DepartmentsModal } from '../components/DepartmentsModal';
+import { useDepartments } from '../hooks/useDepartments';
 
 const createUserSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -45,6 +47,8 @@ export function TeamManagement() {
   const [selectedDept, setSelectedDept] = useState<string>('ALL');
 
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [deptModalOpen, setDeptModalOpen] = useState(false);
+  const { data: departmentList = [] } = useDepartments();
   const [editUser, setEditUser] = useState<User | null>(null);
   const [deactivateUser, setDeactivateUser] = useState<User | null>(null);
   const [createdInviteInfo, setCreatedInviteInfo] = useState<{ tempPass: string; name: string } | null>(null);
@@ -88,7 +92,10 @@ export function TeamManagement() {
 
   // Departments/designations aren't a fixed enum — suggest whatever already exists in the
   // directory, but still allow typing a brand new one.
-  const knownDepartments = (usersData?.users || []).map((u) => u.department);
+  const knownDepartments = [
+    ...departmentList.map((d) => d.name),
+    ...(usersData?.users || []).map((u) => u.department),
+  ];
   const knownDesignations = (usersData?.users || []).map((u) => u.designation);
 
   // Clear the picked manager if it's no longer in the (now department-filtered) list for
@@ -210,13 +217,22 @@ export function TeamManagement() {
           </p>
         </div>
 
-        <button
-          onClick={() => setAddModalOpen(true)}
-          className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-md shadow-indigo-600/20 flex items-center gap-2 transition-all self-start sm:self-auto"
-        >
-          <UserPlus size={16} />
-          <span>Add Employee</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            onClick={() => setDeptModalOpen(true)}
+            className="px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold text-xs rounded-xl shadow-xs flex items-center gap-2 transition-all"
+          >
+            <Building2 size={16} className="text-indigo-600" />
+            <span>Departments</span>
+          </button>
+          <button
+            onClick={() => setAddModalOpen(true)}
+            className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-md shadow-indigo-600/20 flex items-center gap-2 transition-all"
+          >
+            <UserPlus size={16} />
+            <span>Add Employee</span>
+          </button>
+        </div>
       </div>
 
       {/* Generated Credentials Alert Banner */}
@@ -281,11 +297,11 @@ export function TeamManagement() {
             className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none"
           >
             <option value="ALL">All Departments</option>
-            <option value="Executive">Executive</option>
-            <option value="Engineering">Engineering</option>
-            <option value="Product">Product</option>
-            <option value="Operations">Operations</option>
-            <option value="HR">HR</option>
+            {departmentList.map((d) => (
+              <option key={d.name} value={d.name}>
+                {d.name}
+              </option>
+            ))}
           </select>
         </div>
       </div>
@@ -515,6 +531,7 @@ export function TeamManagement() {
           </div>
         </div>
       )}
+      {deptModalOpen && <DepartmentsModal onClose={() => setDeptModalOpen(false)} />}
     </div>
   );
 }

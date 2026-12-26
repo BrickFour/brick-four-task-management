@@ -3,7 +3,8 @@ import { AttachmentRecord } from '../types';
 
 export const MAX_ATTACHMENT_FILES = 5;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-export const ATTACHMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.json,.zip,.docx,.xlsx';
+export const ATTACHMENT_ACCEPT =
+  '.pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.json,.zip,.doc,.docx,.xls,.xlsx,.xlsm,.ppt,.pptx';
 
 /**
  * Downloads an attachment through the authenticated API client and returns a local object URL.

@@ -48,6 +48,21 @@ export class CalendarService {
     const toIso = (val?: string | Date | null) =>
       val ? new Date(val).toISOString() : new Date().toISOString();
 
+    // Everyone a task is assigned to. A group task (several assignees) is a container assigned
+    // to its creator with one subtask per person, so list those people — on the group task and
+    // on each person's own copy.
+    const nameOf = (id: string) => dbStore.users.get(id)?.name || id;
+    const assigneeNamesOf = (task: (typeof allTasks)[number]): string[] => {
+      const parent = task.parent_task_id ? allTasks.find((p) => p.id === task.parent_task_id) : undefined;
+      const groupId =
+        task.task_type === 'PROJECT' ? task.id : parent && parent.task_type === 'PROJECT' ? parent.id : null;
+      if (groupId) {
+        const names = allTasks.filter((c) => c.parent_task_id === groupId).map((c) => nameOf(c.assigned_to_id));
+        if (names.length > 0) return Array.from(new Set(names));
+      }
+      return [nameOf(task.assigned_to_id)];
+    };
+
     // 1. Tasks assigned TO the target user
     const tasksAssignedToUser = allTasks.filter((t) => t.assigned_to_id === targetUserId);
     for (const task of tasksAssignedToUser) {
@@ -68,6 +83,7 @@ export class CalendarService {
         priority: task.priority,
         status: task.status,
         assigned_to_id: task.assigned_to_id,
+        assignee_names: assigneeNamesOf(task),
         created_by_id: task.created_by_id,
         assigned_by_me: false,
         invitees: [],
@@ -101,6 +117,7 @@ export class CalendarService {
         priority: task.priority,
         status: task.status,
         assigned_to_id: task.assigned_to_id,
+        assignee_names: assigneeNamesOf(task),
         created_by_id: task.created_by_id,
         assigned_by_me: true,
         invitees: [],
