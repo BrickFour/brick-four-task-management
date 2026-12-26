@@ -223,6 +223,7 @@ export function TaskDetailPage() {
         title: string;
         status: string;
         progress_percent: number;
+        assigned_to_id: string;
         assigned_to_name: string;
         due_date: string | null;
         depth: number;
@@ -1793,6 +1794,74 @@ export function TaskDetailPage() {
                         task.recurrence_pattern === 'MONTHLY' ? 'month' : task.recurrence_pattern === 'WEEKLY' ? 'week' : 'day'
                       }.`}
                 </p>
+                {/* Dates this task repeated in the current month — each opens that repeat */}
+                {(() => {
+                  const now = new Date();
+                  const monthLabel = now.toLocaleDateString([], { month: 'long', year: 'numeric' });
+                  const inMonth = series
+                    .filter((occ) => {
+                      if (!occ.start_date) return false;
+                      const d = new Date(occ.start_date);
+                      return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+                    })
+                    .map((occ) => {
+                      // An assignee's copy of a group task: open their own copy in that repeat.
+                      const own = task.parent_task_id
+                        ? occ.subtasks.find((s) => s.depth === 1 && s.assigned_to_id === task.assigned_to_id)
+                        : undefined;
+                      const targetId = own ? own.id : occ.can_open ? occ.id : null;
+                      const status = own ? own.status : occ.status;
+                      const isThis = targetId === task.id;
+                      return { occ, targetId, status, isThis };
+                    })
+                    .sort((a, b) => new Date(a.occ.start_date!).getTime() - new Date(b.occ.start_date!).getTime());
+                  if (inMonth.length === 0) return null;
+                  return (
+                    <div className="space-y-1.5">
+                      <p className="text-[10px] font-extrabold uppercase text-teal-800/70 tracking-wider">
+                        {monthLabel} · {inMonth.length} time{inMonth.length === 1 ? '' : 's'}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {inMonth.map(({ occ, targetId, status, isThis }) => {
+                          const label = new Date(occ.start_date!).toLocaleDateString([], {
+                            weekday: 'short',
+                            day: '2-digit',
+                            month: 'short',
+                          });
+                          const done = status === 'COMPLETED';
+                          const cls = `px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 ${
+                            isThis
+                              ? 'bg-teal-600 text-white border-teal-600'
+                              : done
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`;
+                          const content = (
+                            <>
+                              {done && <CheckCircle2 size={10} />}
+                              {label}
+                            </>
+                          );
+                          return targetId && !isThis ? (
+                            <Link
+                              key={occ.id}
+                              to={`/tasks/${targetId}`}
+                              state={{ from: location.state?.from || location.pathname + location.search }}
+                              className={cls}
+                              title={`Open the ${label} repeat (${status.replace('_', ' ')})`}
+                            >
+                              {content}
+                            </Link>
+                          ) : (
+                            <span key={occ.id} className={cls} title={isThis ? 'You are viewing this one' : status.replace('_', ' ')}>
+                              {content}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
                 {currentUser && (currentUser.role === 'ADMIN' || task.created_by_id === currentUser.id) && (
                   task.recurrence_active === false ? (
                     <button

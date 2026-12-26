@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { collapseRecurring } from '../utils/recurringSeries';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -241,7 +242,8 @@ export function TasksPage() {
     }
   };
 
-  const rawTasks = tasksData?.tasks || [];
+  // A recurring task is one task per repeat; show each series once (its latest repeat).
+  const rawTasks = useMemo(() => collapseRecurring(tasksData?.tasks || []), [tasksData]);
 
   // Apply the chosen sort order client-side.
   const tasksList = useMemo(() => {
@@ -661,6 +663,14 @@ export function TasksPage() {
                           >
                             <Repeat size={10} />
                             {t.recurrence_active === false ? 'Recurrence stopped' : (t.recurrence_pattern || 'Recurring').toLowerCase()}
+                            {(t.series_this_month || 0) > 1 && (
+                              <span className="font-semibold opacity-80">· {t.series_this_month}× this month</span>
+                            )}
+                          </span>
+                        )}
+                        {(t.series_open_earlier || 0) > 0 && (
+                          <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-md border bg-amber-50 text-amber-700 border-amber-200">
+                            {t.series_open_earlier} earlier repeat{t.series_open_earlier === 1 ? '' : 's'} still open
                           </span>
                         )}
                       </div>
@@ -887,6 +897,13 @@ export function TasksPage() {
                         {t.project_name && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100 rounded">
                             <FolderKanban size={9} /> {t.project_name}
+                          </span>
+                        )}
+                        {t.is_recurring && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-teal-50 text-teal-700 border border-teal-100 rounded ml-1">
+                            <Repeat size={9} />
+                            {(t.recurrence_pattern || 'Recurring').toLowerCase()}
+                            {(t.series_this_month || 0) > 1 && <span>· {t.series_this_month}× this month</span>}
                           </span>
                         )}
 

@@ -39,6 +39,7 @@ import { Task, TaskPriority, TaskStatus } from '../types';
 import { useCapabilities } from '../hooks/useCapabilities';
 import { MiniCalendarWidget } from '../components/MiniCalendarWidget';
 import { roleLabel } from '../utils/labels';
+import { collapseRecurring } from '../utils/recurringSeries';
 
 interface KPIResponse {
   myOpen: number;
@@ -140,14 +141,14 @@ export function Dashboard() {
   const kpiCount = (list: Task[], fallback: number | undefined) => (hasList ? list.length : fallback ?? 0);
   const kpiLoading = isLoadingKPIs && isLoadingAllTasks && !hasList;
 
-  // 2. Fetch My Assigned Tasks
+  // 2. Fetch My Assigned Tasks (a recurring task is shown once, not once per repeat)
   const { data: myTasks, isLoading: isLoadingMyTasks } = useQuery<Task[]>({
     queryKey: ['my-tasks'],
     queryFn: async () => {
       const res: any = await apiClient.get('/tasks?view=my');
       const data = Array.isArray(res) ? res : res?.data;
-      if (Array.isArray(data)) return data;
-      if (data?.tasks && Array.isArray(data.tasks)) return data.tasks;
+      if (Array.isArray(data)) return collapseRecurring(data);
+      if (data?.tasks && Array.isArray(data.tasks)) return collapseRecurring(data.tasks);
       return [];
     },
   });
@@ -158,8 +159,8 @@ export function Dashboard() {
     queryFn: async () => {
       const res: any = await apiClient.get('/tasks?view=assigned_by_me');
       const data = Array.isArray(res) ? res : res?.data;
-      if (Array.isArray(data)) return data;
-      if (data?.tasks && Array.isArray(data.tasks)) return data.tasks;
+      if (Array.isArray(data)) return collapseRecurring(data);
+      if (data?.tasks && Array.isArray(data.tasks)) return collapseRecurring(data.tasks);
       return [];
     },
     enabled: !is_leaf_node,
