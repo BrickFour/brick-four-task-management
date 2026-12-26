@@ -615,27 +615,8 @@ export function OrgChart() {
     changeManagerMutation.mutate({ userId: changeManagerNode.id, managerId: newManagerId });
   };
 
-  // Departments created by an admin plus those employees belong to (falls back to the
-  // original fixed list until the API answers).
-  const departments = [
-    'ALL',
-    ...(departmentList && departmentList.length > 0
-      ? departmentList.map((d) => d.name)
-      : [
-          'Management',
-          'Engineering',
-          'HR & Admin',
-          'Legal',
-          'Liasoning',
-          'Acquisition',
-          'Sales',
-          'Marketing',
-          'AI Support',
-          'Finance and Accounting',
-          'Purchase',
-          'Accounts',
-        ]),
-  ];
+  // Departments created by an admin plus those employees belong to.
+  const departments = ['ALL', ...(departmentList || []).map((d) => d.name)];
 
   // Helper check for highlighting in flowchart
   const checkCardMatch = (node: OrgNode) => {

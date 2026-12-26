@@ -127,6 +127,7 @@ export function TeamManagement() {
       });
       queryClient.invalidateQueries({ queryKey: ['users'] });
       queryClient.invalidateQueries({ queryKey: ['org-chart'] });
+      queryClient.invalidateQueries({ queryKey: ['departments'] });
       reset();
       setAddModalOpen(false);
     },
@@ -142,6 +143,7 @@ export function TeamManagement() {
       showToast({ type: 'success', title: 'User Updated', message: 'User details updated successfully.' });
       queryClient.invalidateQueries({ queryKey: ['users'] });
       queryClient.invalidateQueries({ queryKey: ['org-chart'] });
+      queryClient.invalidateQueries({ queryKey: ['departments'] });
       setEditUser(null);
     },
   });
@@ -156,6 +158,7 @@ export function TeamManagement() {
       showToast({ type: 'info', title: 'User Deactivated', message: 'User account deactivated.' });
       queryClient.invalidateQueries({ queryKey: ['users'] });
       queryClient.invalidateQueries({ queryKey: ['org-chart'] });
+      queryClient.invalidateQueries({ queryKey: ['departments'] });
       setDeactivateUser(null);
     },
     onError: (err: any) => {

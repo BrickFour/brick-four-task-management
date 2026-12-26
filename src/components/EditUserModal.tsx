@@ -182,6 +182,7 @@ export function EditUserModal({ user, isOpen, onClose }: EditUserModalProps) {
 
       queryClient.invalidateQueries({ queryKey: ['users'] });
       queryClient.invalidateQueries({ queryKey: ['org-chart'] });
+      queryClient.invalidateQueries({ queryKey: ['departments'] });
       onClose();
     } catch (err: any) {
       const responseData = err?.response?.data;
