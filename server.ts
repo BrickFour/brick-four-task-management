@@ -32,6 +32,7 @@ import { getAncestorIds, isFilePassedDown } from './src/utils/attachmentSharing'
 import { dbStore } from './src/db/prisma';
 import {
   canViewTask,
+  canDeleteTask,
   canAssignTask,
   canEditTask,
   getSubordinateIds,
@@ -467,10 +468,15 @@ export function createApp() {
   });
 
   // GET SINGLE TASK BY ID WITH STRICT PERMISSION CHECKING
-  apiRouter.get('/tasks/:id', (req, res, next) => {
+  apiRouter.get('/tasks/:id', async (req, res, next) => {
     const task = tasksStore.tasks.get(req.params.id);
     if (!task || task.is_deleted) {
       return next(AppError.notFound(`Task with ID ${req.params.id} not found`));
+    }
+    try {
+      await hydrateAncestors(task);
+    } catch (err) {
+      return next(err);
     }
 
     const allUsers = Array.from(dbStore.users.values());
@@ -486,7 +492,7 @@ export function createApp() {
     }
 
     const enriched = enrichTaskWithProgressAndChecklist(task);
-    res.json(sendSuccess(enriched));
+    res.json(sendSuccess({ ...enriched, can_delete: canDeleteTask(currentUser, task, getTask) }));
   });
 
   // CREATE TASK WITH SERVER-SIDE HTML SANITIZATION & ASSIGNMENT CHECK
@@ -1219,16 +1225,22 @@ export function createApp() {
   });
 
   // DELETE A TASK — soft delete (is_deleted + deleted_at), so the record stays in MongoDB for
-  // audit. Its delegated subtasks go with it. The assigner, the assignee, or an admin.
-  apiRouter.delete('/tasks/:id', (req, res, next) => {
+  // audit. Its delegated subtasks go with it. Only an assigner (of this task or
+  // of one above it in the delegation chain) or an admin; see canDeleteTask.
+  apiRouter.delete('/tasks/:id', async (req, res, next) => {
     const task = tasksStore.tasks.get(req.params.id);
     if (!task || task.is_deleted) {
       return next(AppError.notFound(`Task with ID ${req.params.id} not found`));
     }
     const currentUser: User | undefined = req.fullUser || dbStore.users.get(req.user?.id || '');
     if (!currentUser) return next(AppError.unauthorized('Authentication required'));
-    if (currentUser.role !== 'ADMIN' && task.created_by_id !== currentUser.id && task.assigned_to_id !== currentUser.id) {
-      return next(AppError.forbidden('Only the assigner, the assignee or an admin can delete this task'));
+    try {
+      await hydrateAncestors(task);
+    } catch (err) {
+      return next(err);
+    }
+    if (!canDeleteTask(currentUser, task, getTask)) {
+      return next(AppError.forbidden('Only the person who assigned this task or an admin can delete it'));
     }
 
     // A recurring series would otherwise just create the next copy again.
@@ -1269,7 +1281,7 @@ export function createApp() {
     });
 
     const notified = new Set<string>([currentUser.id]);
-    // When the assignee deletes it, the assigner should hear about it.
+    // When someone else (higher up the chain, or an admin) deletes it, the assigner should hear about it.
     if (!notified.has(task.created_by_id)) {
       notified.add(task.created_by_id);
       notifyUser(task.created_by_id, 'Task Deleted', `${currentUser.name} deleted the task "${task.title}".`, 'STATUS_CHANGED');

@@ -179,6 +179,23 @@ export function isInUpstreamChain(
 }
 
 /**
+ * Determines if a user can delete a task: whoever assigned it, whoever assigned a task above it
+ * in the delegation chain, or an admin. Being only the assignee is not enough.
+ */
+export function canDeleteTask(user: User, task: Task, getTask: (id: string) => Task | undefined): boolean {
+  if (user.role === 'ADMIN') return true;
+  const visited = new Set<string>();
+  let current: Task | undefined = task;
+  while (current && !visited.has(current.id)) {
+    if (current.created_by_id === user.id) return true;
+    visited.add(current.id);
+    const parent: Task | undefined = current.parent_task_id ? getTask(current.parent_task_id) : undefined;
+    current = parent && !parent.is_deleted ? parent : undefined;
+  }
+  return false;
+}
+
+/**
  * Determines if a user can edit task fields (title, description, due_date, etc.).
  *
  * Rule: Creator or ADMIN only, and only if status != COMPLETED and != CANCELLED.
@@ -250,33 +267,6 @@ export function canChangeStatus(
  */
 export function canEditPriority(user: User, task: Task): boolean {
   return getTaskActorRole(user, task) === 'ASSIGNER';
-}
-
-/**
- * Determines if a task can be deleted.
- *
- * Rule: Creator or ADMIN only, and only if no child tasks are currently in progress/review.
- *
- * @param user User initiating deletion
- * @param task Target task
- * @param childTasks Array of child/delegated tasks
- */
-export function canDeleteTask(
-  user: User,
-  task: Task,
-  childTasks: Task[] = []
-): boolean {
-  const isAuthorized = user.role === 'ADMIN' || task.created_by_id === user.id;
-  if (!isAuthorized) {
-    return false;
-  }
-
-  const activeStatuses: TaskStatus[] = ['IN_PROGRESS', 'SUBMITTED', 'UNDER_REVIEW'];
-  const hasChildInProgress = childTasks.some((child) =>
-    activeStatuses.includes(child.status)
-  );
-
-  return !hasChildInProgress;
 }
 
 /**

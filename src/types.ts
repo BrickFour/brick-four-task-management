@@ -140,6 +140,8 @@ export interface Task {
   submitted_late?: boolean | null;
   attachment_count?: number;
   submitted_attachment_count?: number;
+  /** Whether the person viewing the task may delete it (sent with a single task only). */
+  can_delete?: boolean;
   is_deleted: boolean;
   deleted_at?: Date | string | null;
   created_at?: Date | string;

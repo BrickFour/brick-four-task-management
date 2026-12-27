@@ -146,6 +146,9 @@ export function TaskDetailPage() {
   // Modals state
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  // Set once this task is deleted, so the page stops loading it while it navigates away.
+  const [deletedId, setDeletedId] = useState<string | null>(null);
+  const isDeleted = !!id && deletedId === id;
   const [isRequestChangesOpen, setIsRequestChangesOpen] = useState(false);
   const [changesFeedback, setChangesFeedback] = useState('');
   const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
@@ -167,11 +170,11 @@ export function TaskDetailPage() {
       const res: any = await apiClient.get(`/tasks/${id}`);
       return res.data;
     },
-    enabled: !!id,
+    enabled: !!id && !isDeleted,
     retry: false,
   });
 
-  const canLoadSubResources = !!id && !taskError;
+  const canLoadSubResources = !!id && !taskError && !isDeleted;
 
   const { data: attachments = [], refetch: refetchAttachments } = useQuery<AttachmentRecord[]>({
     queryKey: ['attachments', id],
@@ -353,11 +356,17 @@ export function TaskDetailPage() {
     },
     onSuccess: (data: any) => {
       setIsDeleteConfirmOpen(false);
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.removeQueries({ queryKey: ['task', id] });
+      setDeletedId(id || null);
+      // Refresh every list and count, but not this task's own data: it no longer exists.
+      const isOwnQuery = (q: { queryKey: readonly unknown[] }) => q.queryKey[1] === id;
+      queryClient.invalidateQueries({ predicate: (q) => !isOwnQuery(q) });
+      queryClient.removeQueries({ predicate: isOwnQuery });
       const extra = data?.deleted_count > 1 ? ` along with ${data.deleted_count - 1} subtask(s)` : '';
       showToast({ type: 'success', title: 'Task Deleted', message: `The task was deleted${extra}.` });
-      navigate(location.state?.from || '/tasks');
+      // Don't return to a subtask page: it was deleted together with this task.
+      const from: string = location.state?.from || '/tasks';
+      const isOtherTaskPage = from.startsWith('/tasks/') && from.split('?')[0] !== `/tasks/${task?.parent_task_id}`;
+      navigate(isOtherTaskPage ? '/tasks' : from, { replace: true });
     },
     onError: (err: any) => {
       showToast({
@@ -606,7 +615,7 @@ export function TaskDetailPage() {
     }
   };
 
-  if (isLoadingTask) {
+  if (isLoadingTask || isDeleted) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
         <div className="flex flex-col items-center gap-3 text-slate-500">
@@ -748,8 +757,7 @@ export function TaskDetailPage() {
               <span>Delegate Subtask</span>
             </button>
           )}
-          {currentUser &&
-            (currentUser.role === 'ADMIN' || task.created_by_id === currentUser.id || task.assigned_to_id === currentUser.id) && (
+          {task.can_delete && (
             <button
               onClick={() => setIsDeleteConfirmOpen(true)}
               className="px-4 py-2 bg-white hover:bg-red-50 text-red-600 border border-red-200 rounded-xl text-xs font-bold flex items-center gap-2 transition-all"

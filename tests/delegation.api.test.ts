@@ -4,7 +4,7 @@ import type { AddressInfo } from 'net';
 import type { Task, User } from '../src/types';
 
 /** Drives the real API in memory: nothing here connects to MongoDB. */
-describe('delegated people get the main task files (API)', () => {
+describe('delegation chain: files and deleting (API)', () => {
   let server: Server;
   let base = '';
   const tokens: Record<string, string> = {};
@@ -96,5 +96,23 @@ describe('delegated people get the main task files (API)', () => {
     expect((await call('head', `/attachments/${headFile}`, { method: 'DELETE' })).status).toBe(200);
     expect(await inherited('worker', 'tsk-b')).toEqual(['boss.txt']);
     await call('boss', `/attachments/${bossFile}`, { method: 'DELETE' });
+  });
+
+  it('lets only assigners in the chain delete a task, never someone who is only the assignee', async () => {
+    const canDelete = async (who: string, id: string) => (await (await call(who, `/tasks/${id}`)).json()).data.can_delete;
+    // tsk-a: boss -> head, tsk-b: head -> worker
+    expect(await canDelete('boss', 'tsk-a')).toBe(true);
+    expect(await canDelete('head', 'tsk-a')).toBe(false);
+    expect(await canDelete('boss', 'tsk-b')).toBe(true);
+    expect(await canDelete('head', 'tsk-b')).toBe(true);
+    expect(await canDelete('worker', 'tsk-b')).toBe(false);
+
+    const del = async (who: string, id: string) => (await call(who, `/tasks/${id}`, { method: 'DELETE' })).status;
+    expect(await del('head', 'tsk-a')).toBe(403);
+    expect(await del('worker', 'tsk-b')).toBe(403);
+    expect(await del('outsider', 'tsk-b')).toBe(403);
+    expect(await del('head', 'tsk-b')).toBe(200); // takes tsk-c with it
+    expect((await call('last', '/tasks/tsk-c')).status).toBe(404);
+    expect(await del('boss', 'tsk-a')).toBe(200);
   });
 });
