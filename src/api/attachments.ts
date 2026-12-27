@@ -12,7 +12,10 @@ export const ATTACHMENT_ACCEPT =
  * Callers must URL.revokeObjectURL() the result when done.
  */
 export async function fetchAttachmentObjectUrl(attachment: AttachmentRecord): Promise<string> {
-  const res: any = await apiClient.get(`/attachments/${attachment.id}/download`, { responseType: 'blob' });
+  const res: any = await apiClient.get(`/attachments/${attachment.id}/download`, {
+    responseType: 'blob',
+    params: attachment.via_task_id ? { via: attachment.via_task_id } : undefined,
+  });
   const blob: Blob = res.data instanceof Blob ? res.data : new Blob([res.data], { type: attachment.mime_type });
   const typed = blob.type ? blob : new Blob([blob], { type: attachment.mime_type });
   return URL.createObjectURL(typed);

@@ -155,7 +155,7 @@ export function TaskChecklistSection({
       )}
 
       {/* Checklist items list — scrolls inside once it gets long */}
-      <div className="space-y-2 max-h-[360px] overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
+      <div className="space-y-2 max-h-[360px] overflow-y-auto overscroll-y-contain pr-1 dashboard-scroll">
         {checklist.length > 0 ? (
           checklist.map((item, index) => (
             <div

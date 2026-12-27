@@ -214,6 +214,9 @@ export function DelegateTaskModal({ isOpen, onClose, parentTask }: DelegateTaskM
             label="Attach Documents (optional)"
             disabled={delegateMutation.isPending}
           />
+          <p className="text-[11px] text-slate-500">
+            Files already on this task are shared automatically. To keep one back, remove it for delegated people on the task page.
+          </p>
 
           {/* Priority & Due Date */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

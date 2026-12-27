@@ -314,7 +314,7 @@ export function TeamManagement() {
         {isLoading ? (
           <div className="p-8 text-center text-xs text-slate-500 animate-pulse">Loading employee database...</div>
         ) : usersData?.users && usersData.users.length > 0 ? (
-          <div className="overflow-auto max-h-[70vh] overscroll-contain dashboard-scroll">
+          <div className="overflow-auto max-h-[70vh] overscroll-y-contain dashboard-scroll">
             <table className="w-full text-left border-collapse">
               <thead className="sticky top-0 z-10">
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">

@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { collapseRecurring } from '../utils/recurringSeries';
+import { AssigneeTag } from '../components/AssigneeTag';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -53,29 +54,62 @@ export function TasksPage() {
   const { is_leaf_node } = useCapabilities();
 
   // View state
-  // Board is the default view.
-  const [viewMode, setViewMode] = useState<ViewMode>('board');
+  // Board is the default view. The view and filters are also kept in the URL (see the effect
+  // below), so going back from a task returns to the same screen.
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    const v = searchParams.get('view');
+    return v === 'list' || v === 'calendar' ? v : 'board';
+  });
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Filters state
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [priorityFilter, setPriorityFilter] = useState<string>('ALL');
-  const [assigneeFilter, setAssigneeFilter] = useState<string>('');
+  const [search, setSearch] = useState(searchParams.get('q') || '');
+  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('status') || 'ALL');
+  const [priorityFilter, setPriorityFilter] = useState<string>(searchParams.get('priority') || 'ALL');
+  const [assigneeFilter, setAssigneeFilter] = useState<string>(searchParams.get('assignee') || '');
   // Sort order for the task list. Defaults to showing completed tasks first, as requested.
   type SortMode = 'completed_first' | 'newest' | 'due_soon' | 'priority';
-  const [sortBy, setSortBy] = useState<SortMode>('completed_first');
+  const [sortBy, setSortBy] = useState<SortMode>(() => {
+    const v = searchParams.get('sort');
+    return v === 'newest' || v === 'due_soon' || v === 'priority' ? v : 'completed_first';
+  });
   // Project filter: '' = all projects, 'none' = tasks without a project, else a project id.
   // Kept in the URL (?project=...) so the Projects page can link straight to a project's tasks.
   const projectFilter = searchParams.get('project') || '';
   const setProjectFilter = (value: string) => {
-    const next = new URLSearchParams(searchParams);
+    const next = new URLSearchParams(window.location.search);
     if (value) next.set('project', value);
     else next.delete('project');
     setSearchParams(next, { replace: true });
   };
   // Opening a project's tasks shows everything in it you can see, not only your own.
-  const [viewScope, setViewScope] = useState<'assigned_by_me' | 'my' | 'all'>(projectFilter ? 'all' : 'my');
+  const [viewScope, setViewScope] = useState<'assigned_by_me' | 'my' | 'all'>(() => {
+    const v = searchParams.get('scope');
+    if (v === 'assigned_by_me' || v === 'my' || v === 'all') return v;
+    return projectFilter ? 'all' : 'my';
+  });
+
+  // Keep the current view and filters in the URL. Replaces the history entry rather than adding
+  // one, so a single "back" still leaves the page.
+  useEffect(() => {
+    // Read the live URL: during a navigation it is ahead of what React has rendered.
+    if (window.location.pathname !== location.pathname) return;
+    const next = new URLSearchParams(window.location.search);
+    const put = (key: string, value: string, defaultValue: string) => {
+      if (value === defaultValue) next.delete(key);
+      else next.set(key, value);
+    };
+    put('view', viewMode, 'board');
+    put('q', search, '');
+    put('status', statusFilter, 'ALL');
+    put('priority', priorityFilter, 'ALL');
+    put('assignee', assigneeFilter, '');
+    put('sort', sortBy, 'completed_first');
+    put('scope', viewScope, next.get('project') ? 'all' : 'my');
+    if (next.toString() !== new URLSearchParams(window.location.search).toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [viewMode, search, statusFilter, priorityFilter, assigneeFilter, sortBy, viewScope, location.pathname, location.search]);
   const { projects } = useProjects();
   // When viewing a single project's tasks, its team members are shown on demand here.
   const activeProject = projectFilter ? projects.find((p) => p.id === projectFilter) : undefined;
@@ -132,7 +166,7 @@ export function TasksPage() {
   const [blockingModal, setBlockingModal] = useState<{
     isOpen: boolean;
     message: string;
-    tasks: Array<{ id: string; title: string; status: string }>;
+    tasks: Array<{ id: string; title: string; status: string; assigned_to_name?: string }>;
   }>({ isOpen: false, message: '', tasks: [] });
 
   // Optimistic Status Update Mutation
@@ -638,13 +672,14 @@ export function TasksPage() {
                       )}
                     </div>
 
-                    <h3 className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-1.5">
+                    <h3 className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center flex-wrap gap-1.5">
                       {t.task_type === 'PROJECT' && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold uppercase bg-purple-100 text-purple-700 rounded shrink-0">
                           <Layers size={10} /> Group
                         </span>
                       )}
-                      <span>{t.title}</span>
+                      <span className="min-w-0 break-words">{t.title}</span>
+                      <AssigneeTag name={getUserName(t.assigned_to_id, t.assigned_to_name)} />
                     </h3>
                     {(t.project_name || t.is_recurring) && (
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -782,7 +817,7 @@ export function TasksPage() {
 
       {/* BOARD (KANBAN) VIEW */}
       {viewMode === 'board' && (
-        <div className="flex gap-4 overflow-x-auto overscroll-x-contain pb-3 snap-x snap-mandatory md:snap-none dashboard-scroll">
+        <div className="flex gap-4 overflow-x-auto pb-3 snap-x snap-mandatory md:snap-none dashboard-scroll">
           {kanbanColumns.map((col) => {
             const colTasks = tasksList.filter((t) => col.statuses.includes(t.status));
 
@@ -845,7 +880,7 @@ export function TasksPage() {
                   </span>
                 </div>
 
-                <div className="space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1 -mr-1 dashboard-scroll">
+                <div className="space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-y-contain pr-1 -mr-1 dashboard-scroll">
                   {colTasks.length === 0 ? (
                     <div className="h-32 border border-dashed border-slate-200/80 rounded-xl flex items-center justify-center text-[11px] text-slate-400 font-medium">
                       No tasks
@@ -886,13 +921,14 @@ export function TasksPage() {
                           )}
                         </div>
 
-                        <h4 className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition-colors leading-snug flex items-center gap-1.5">
+                        <h4 className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition-colors leading-snug flex items-center flex-wrap gap-1.5">
                           {t.task_type === 'PROJECT' && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold uppercase bg-purple-100 text-purple-700 rounded shrink-0">
                               <Layers size={10} /> Group
                             </span>
                           )}
-                          <span>{t.title}</span>
+                          <span className="min-w-0 break-words">{t.title}</span>
+                          <AssigneeTag name={getUserName(t.assigned_to_id, t.assigned_to_name)} />
                         </h4>
                         {t.project_name && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100 rounded">
@@ -922,9 +958,6 @@ export function TasksPage() {
 
                         <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1 gap-1">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="truncate max-w-[120px] font-medium text-slate-700" title={getUserName(t.assigned_to_id, t.assigned_to_name)}>
-                              {getUserName(t.assigned_to_id, t.assigned_to_name)}
-                            </span>
                             {t.attachment_count !== undefined && t.attachment_count > 0 && (
                               <span className="flex items-center gap-0.5 text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded text-[9px] font-bold border border-slate-200" title={`${t.attachment_count} files`}>
                                 <Paperclip size={10} className="text-indigo-600 shrink-0" />
@@ -996,7 +1029,7 @@ export function TasksPage() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[70vh] overflow-y-auto overscroll-contain pr-1 -mr-1 dashboard-scroll content-start">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[70vh] overflow-y-auto overscroll-y-contain pr-1 -mr-1 dashboard-scroll content-start">
             {tasksList.length === 0 ? (
               <p className="text-xs text-slate-500 col-span-full py-8 text-center">No tasks to display on calendar.</p>
             ) : (
@@ -1017,21 +1050,20 @@ export function TasksPage() {
                     </span>
                   </div>
 
-                  <h4 className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-1.5">
+                  <h4 className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center flex-wrap gap-1.5">
                     {t.task_type === 'PROJECT' && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold uppercase bg-purple-100 text-purple-700 rounded shrink-0">
                         <Layers size={10} /> Group
                       </span>
                     )}
-                    <span>{t.title}</span>
+                    <span className="min-w-0 break-words">{t.title}</span>
+                    <AssigneeTag name={getUserName(t.assigned_to_id, t.assigned_to_name)} />
                   </h4>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                    <span className="truncate pr-2" title={t.group_assignees?.map((g) => g.user_name).join(', ')}>
-                      {t.group_assignees && t.group_assignees.length > 1 ? 'Assignees' : 'Assignee'}:{' '}
-                      {t.group_assignees && t.group_assignees.length > 0
-                        ? t.group_assignees.map((g) => g.user_name).join(', ')
-                        : getUserName(t.assigned_to_id, t.assigned_to_name)}
+                    <span className="truncate pr-2" title={getUserName(t.assigned_to_id, t.assigned_to_name)}>
+                      {t.task_type === 'PROJECT' && (t.group_assignees?.length || 0) > 1 ? 'Assignees' : 'Assignee'}:{' '}
+                      {getUserName(t.assigned_to_id, t.assigned_to_name)}
                     </span>
                     <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold border ${getStatusBadge(t.status)}`}>
                       {t.status.replace('_', ' ')}
@@ -1076,8 +1108,11 @@ export function TasksPage() {
                     className="flex items-center justify-between p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-xs cursor-pointer transition-colors block text-inherit"
                   >
                     <span className="font-semibold text-slate-800 truncate pr-2 hover:text-indigo-600">{bt.title}</span>
-                    <span className="text-[10px] font-bold font-mono px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-md shrink-0">
-                      {bt.status}
+                    <span className="flex items-center gap-2 shrink-0">
+                      <AssigneeTag name={bt.assigned_to_name} />
+                      <span className="text-[10px] font-bold font-mono px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-md shrink-0">
+                        {bt.status}
+                      </span>
                     </span>
                   </Link>
                 ))}

@@ -18,6 +18,8 @@ export interface AttachmentRecord {
   context: 'SUBMISSION' | 'REFERENCE';
   submission_round: number; // which submission cycle this belongs to
   created_at: string;
+  /** Tasks whose subtasks must not get this file (see utils/attachmentSharing). */
+  hidden_for_task_ids?: string[];
 }
 
 // Vercel's filesystem is read-only except the temp dir (files there do not survive a cold start)

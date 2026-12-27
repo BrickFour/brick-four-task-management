@@ -40,6 +40,7 @@ import { useCapabilities } from '../hooks/useCapabilities';
 import { MiniCalendarWidget } from '../components/MiniCalendarWidget';
 import { roleLabel } from '../utils/labels';
 import { collapseRecurring } from '../utils/recurringSeries';
+import { AssigneeTag } from '../components/AssigneeTag';
 
 interface KPIResponse {
   myOpen: number;
@@ -421,7 +422,7 @@ export function Dashboard() {
             </Link>
           </div>
 
-          <div className="space-y-3 h-[420px] overflow-y-auto overscroll-contain pr-1 -mr-1 dashboard-scroll">
+          <div className="space-y-3 h-[420px] overflow-y-auto overscroll-y-contain pr-1 -mr-1 dashboard-scroll">
             {isLoadingMyTasks ? (
               <div className="space-y-3 py-4">
                 {[1, 2, 3].map((i) => (
@@ -457,7 +458,10 @@ export function Dashboard() {
                         </span>
                       )}
                     </div>
-                    <h4 className="text-xs font-bold text-slate-800 group-hover:text-indigo-600 transition-colors truncate">{t.title}</h4>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h4 className="text-xs font-bold text-slate-800 group-hover:text-indigo-600 transition-colors truncate min-w-0">{t.title}</h4>
+                      <AssigneeTag name={t.assigned_to_name} />
+                    </div>
                     {t.due_date && (
                       <p className="text-[11px] text-slate-400 flex items-center gap-1">
                         <Clock size={12} /> Due: {new Date(t.due_date).toLocaleDateString()}
@@ -505,7 +509,7 @@ export function Dashboard() {
               </Link>
             </div>
 
-            <div className="space-y-3 h-[420px] overflow-y-auto overscroll-contain pr-1 -mr-1 dashboard-scroll">
+            <div className="space-y-3 h-[420px] overflow-y-auto overscroll-y-contain pr-1 -mr-1 dashboard-scroll">
               {isLoadingDelegated ? (
                 <div className="space-y-3 py-4">
                   {[1, 2, 3].map((i) => (
@@ -535,10 +539,10 @@ export function Dashboard() {
                           {t.status.replace('_', ' ')}
                         </span>
                       </div>
-                      <h4 className="text-xs font-bold text-slate-800 group-hover:text-purple-600 transition-colors truncate">{t.title}</h4>
-                      <p className="text-[11px] text-slate-500">
-                        Assigned to: <span className="font-semibold text-slate-700">{t.assigned_to_name || t.assigned_to_id}</span>
-                      </p>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                      <h4 className="text-xs font-bold text-slate-800 group-hover:text-purple-600 transition-colors truncate min-w-0">{t.title}</h4>
+                      <AssigneeTag name={t.assigned_to_name} />
+                    </div>
                     </div>
 
                     <div className="w-full sm:w-32 flex flex-col items-end gap-1">
@@ -637,7 +641,7 @@ export function Dashboard() {
             </span>
           </div>
 
-          <div className="space-y-3 h-[360px] overflow-y-auto overscroll-contain pr-1 -mr-1 dashboard-scroll">
+          <div className="space-y-3 h-[360px] overflow-y-auto overscroll-y-contain pr-1 -mr-1 dashboard-scroll">
             {isLoadingReminders ? (
               <div className="space-y-3">
                 {[1, 2, 3].map((i) => (
@@ -708,15 +712,15 @@ export function Dashboard() {
                         {t.status.replace('_', ' ')}
                       </span>
                     </div>
-                    <h4 className="text-xs font-bold text-slate-800 truncate">{t.title}</h4>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h4 className="text-xs font-bold text-slate-800 truncate min-w-0">{t.title}</h4>
+                      <AssigneeTag name={t.assigned_to_name} />
+                    </div>
                     <div className="flex items-center gap-3 mt-0.5">
                       {t.due_date && (
                         <p className="text-[11px] text-slate-400 flex items-center gap-1">
                           <Clock size={12} /> Due: {new Date(t.due_date).toLocaleDateString()}
                         </p>
-                      )}
-                      {t.assigned_to_name && (
-                        <p className="text-[11px] text-slate-400 truncate">→ {t.assigned_to_name}</p>
                       )}
                     </div>
                   </Link>

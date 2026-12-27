@@ -117,7 +117,8 @@ export class CalendarService {
         priority: task.priority,
         status: task.status,
         assigned_to_id: task.assigned_to_id,
-        assignee_names: assigneeNamesOf(task),
+        // The assigner sees every copy of a group task, so name only that copy's own person.
+        assignee_names: task.task_type === 'PROJECT' ? assigneeNamesOf(task) : [nameOf(task.assigned_to_id)],
         created_by_id: task.created_by_id,
         assigned_by_me: true,
         invitees: [],

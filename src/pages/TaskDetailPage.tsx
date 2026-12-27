@@ -29,11 +29,14 @@ import {
   AlertCircle,
   X,
   Bell,
+  UserPlus,
+  UserX,
 } from 'lucide-react';
 
 import { apiClient } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { AttachmentRecord, Task, TaskPriority, TaskStatus, User } from '../types';
+import { AssigneeTag } from '../components/AssigneeTag';
 import { Trash2, FileCheck, Layers, File, Image as ImageIcon, Repeat, FolderKanban, StopCircle, PlayCircle } from 'lucide-react';
 import { useProjects } from '../hooks/useProjects';
 import { TaskProgressBar } from '../components/TaskProgressBar';
@@ -181,6 +184,17 @@ export function TaskDetailPage() {
     enabled: canLoadSubResources,
   });
 
+  // Files passed down from the tasks above this one
+  const { data: parentAttachments = [] } = useQuery<AttachmentRecord[]>({
+    queryKey: ['parent-attachments', id],
+    queryFn: async () => {
+      const res: any = await apiClient.get(`/tasks/${id}/parent-attachments`);
+      return Array.isArray(res?.data) ? res.data : [];
+    },
+    enabled: canLoadSubResources && !!task?.parent_task_id,
+    staleTime: 0, // someone above may have added or removed a file
+  });
+
   // Files uploaded in this task's subtasks (e.g. each assignee's copy of a group task)
   const { data: subtaskAttachments = [] } = useQuery<
     Array<AttachmentRecord & { source_task_title: string; source_assignee_name: string }>
@@ -288,7 +302,7 @@ export function TaskDetailPage() {
   const [blockingTasksModal, setBlockingTasksModal] = useState<{
     isOpen: boolean;
     message: string;
-    tasks: Array<{ id: string; title: string; status: string }>;
+    tasks: Array<{ id: string; title: string; status: string; assigned_to_name?: string }>;
   }>({ isOpen: false, message: '', tasks: [] });
 
   // Modals for Assigner Review Actions
@@ -535,6 +549,27 @@ export function TaskDetailPage() {
     };
   }, [previewAttachment]);
 
+  // Remove a file for the people below this task (or give it back); the file is not deleted
+  const handleSubtaskVisibility = async (att: AttachmentRecord, hidden: boolean) => {
+    try {
+      await apiClient.post(`/attachments/${att.id}/subtask-visibility`, { task_id: id, hidden });
+      queryClient.invalidateQueries({ queryKey: ['attachments', id] });
+      queryClient.invalidateQueries({ queryKey: ['parent-attachments'] });
+      queryClient.invalidateQueries({ queryKey: ['task-activity', id] });
+      showToast({
+        type: 'success',
+        title: hidden ? 'File removed for delegated people' : 'File shared with delegated people',
+        message: att.file_name,
+      });
+    } catch (err: any) {
+      showToast({
+        type: 'error',
+        title: 'Could not update file',
+        message: err?.response?.data?.error?.message || 'Please try again.',
+      });
+    }
+  };
+
   // Handle Delete Attachment
   const handleDeleteAttachment = async (attId: string) => {
     try {
@@ -599,6 +634,12 @@ export function TaskDetailPage() {
       </div>
     );
   }
+
+  // Who may stop a file from reaching the people below this task (only useful if it has, or can have, subtasks)
+  const canManageSharing =
+    !!currentUser &&
+    (currentUser.role === 'ADMIN' || currentUser.id === task.assigned_to_id || currentUser.id === task.created_by_id) &&
+    (!is_leaf_node || subtasks.length > 0);
 
   return (
     <div className="space-y-6 pb-12">
@@ -669,6 +710,7 @@ export function TaskDetailPage() {
                   </span>
                 )}
                 <span>{task.title}</span>
+                <AssigneeTag name={task.assigned_to_name} />
                 {currentUser && getTaskActorRole(currentUser, task) === 'ASSIGNER' && (
                   <button
                     onClick={() => {
@@ -874,7 +916,7 @@ export function TaskDetailPage() {
                   {series.reduce((n, o) => n + o.subtasks.length, 0)} subtasks)
                 </span>
               </span>
-              <div className="space-y-3 max-h-[480px] overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
+              <div className="space-y-3 max-h-[480px] overflow-y-auto overscroll-y-contain pr-1 dashboard-scroll">
                 {series.map((occ) => (
                   <div
                     key={occ.id}
@@ -997,7 +1039,7 @@ export function TaskDetailPage() {
                 Attachments & Deliverables
               </span>
               <span className="text-[10px] text-slate-400 font-semibold">
-                {attachments.length + subtaskAttachments.length} files
+                {attachments.length + parentAttachments.length + subtaskAttachments.length} files
               </span>
             </div>
 
@@ -1039,13 +1081,75 @@ export function TaskDetailPage() {
               </p>
             )}
 
+            {/* Files passed down from the tasks above */}
+            {parentAttachments.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <p className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider">
+                  Files from main task ({parentAttachments.length})
+                </p>
+                <div className="space-y-2 max-h-72 overflow-y-auto overscroll-y-contain pr-1 dashboard-scroll">
+                  {parentAttachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className="p-3 bg-sky-50/50 border border-sky-100 rounded-2xl flex items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="text-xs font-bold text-slate-800 truncate">{att.file_name}</p>
+                          {att.hidden_for_task_ids?.includes(task.id) && (
+                            <span className="px-1.5 py-0.2 bg-amber-100 text-amber-800 text-[9px] font-bold rounded border border-amber-200">
+                              Not shown to delegated people
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-slate-500 truncate">
+                          {(att.size_bytes / 1024).toFixed(1)} KB · {att.uploaded_by_name}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {(att.mime_type?.startsWith('image/') || att.mime_type?.includes('pdf')) && (
+                          <button
+                            onClick={() => setPreviewAttachment(att)}
+                            className="p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-white rounded-lg transition-colors"
+                            title="Preview file"
+                          >
+                            <Eye size={14} />
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleDownloadAttachment(att)}
+                          className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                          title="Download file"
+                        >
+                          <Download size={14} />
+                        </button>
+                        {canManageSharing && (
+                          <button
+                            onClick={() => handleSubtaskVisibility(att, !att.hidden_for_task_ids?.includes(task.id))}
+                            className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                            title={
+                              att.hidden_for_task_ids?.includes(task.id)
+                                ? 'Show this file to delegated people again'
+                                : 'Remove this file for delegated people'
+                            }
+                          >
+                            {att.hidden_for_task_ids?.includes(task.id) ? <UserPlus size={14} /> : <UserX size={14} />}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Files uploaded by assignees in subtasks (group task copies, delegated subtasks) */}
             {subtaskAttachments.length > 0 && (
               <div className="space-y-2 pt-2 border-t border-slate-100">
                 <p className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider">
                   Files from subtasks ({subtaskAttachments.length})
                 </p>
-                <div className="space-y-2 max-h-72 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
+                <div className="space-y-2 max-h-72 overflow-y-auto overscroll-y-contain pr-1 dashboard-scroll">
                   {subtaskAttachments.map((att) => {
                     const isImage = att.mime_type?.startsWith('image/');
                     const isPdf = att.mime_type?.includes('pdf');
@@ -1108,7 +1212,7 @@ export function TaskDetailPage() {
 
             {/* Attachments List */}
             {attachments.length > 0 && (
-              <div className="space-y-2 pt-1 max-h-72 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
+              <div className="space-y-2 pt-1 max-h-72 overflow-y-auto overscroll-y-contain pr-1 dashboard-scroll">
                 {attachments.map((att) => {
                   const isImage = att.mime_type?.startsWith('image/');
                   const isPdf = att.mime_type?.includes('pdf');
@@ -1141,6 +1245,11 @@ export function TaskDetailPage() {
                                 Ref
                               </span>
                             )}
+                            {att.hidden_for_task_ids?.includes(task.id) && (
+                              <span className="px-1.5 py-0.2 bg-amber-100 text-amber-800 text-[9px] font-bold rounded border border-amber-200">
+                                Not shown to delegated people
+                              </span>
+                            )}
                           </div>
                           <p className="text-[10px] text-slate-400 font-mono">
                             {(att.size_bytes / 1024).toFixed(1)} KB • {att.uploaded_by_name}
@@ -1165,6 +1274,19 @@ export function TaskDetailPage() {
                         >
                           <Download size={14} />
                         </button>
+                        {canManageSharing && (
+                          <button
+                            onClick={() => handleSubtaskVisibility(att, !att.hidden_for_task_ids?.includes(task.id))}
+                            className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                            title={
+                              att.hidden_for_task_ids?.includes(task.id)
+                                ? 'Show this file to delegated people again'
+                                : 'Remove this file for delegated people'
+                            }
+                          >
+                            {att.hidden_for_task_ids?.includes(task.id) ? <UserPlus size={14} /> : <UserX size={14} />}
+                          </button>
+                        )}
                         {canDelete && (
                           <button
                             onClick={() => handleDeleteAttachment(att.id)}
@@ -1242,7 +1364,7 @@ export function TaskDetailPage() {
                       <Paperclip size={14} className="text-indigo-600" />
                       Submitted Deliverables ({currentSubmissionFiles.length})
                     </p>
-                    <div className="grid grid-cols-1 gap-2 max-h-72 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
+                    <div className="grid grid-cols-1 gap-2 max-h-72 overflow-y-auto overscroll-y-contain pr-1 dashboard-scroll">
                       {currentSubmissionFiles.map((att) => (
                         <div
                           key={att.id}
@@ -1316,7 +1438,7 @@ export function TaskDetailPage() {
                     </button>
 
                     {showPreviousSubmissions && (
-                      <div className="mt-2 space-y-2 pl-2 border-l-2 border-amber-200 max-h-64 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
+                      <div className="mt-2 space-y-2 pl-2 border-l-2 border-amber-200 max-h-64 overflow-y-auto overscroll-y-contain pr-1 dashboard-scroll">
                         {earlierFiles.map((att) => (
                           <div key={att.id} className="p-2.5 bg-white/80 border border-slate-200 rounded-xl flex items-center justify-between gap-2 text-xs">
                             <div className="truncate">
@@ -1980,7 +2102,7 @@ export function TaskDetailPage() {
             </span>
 
             {task.task_type === 'PROJECT' && task.group_assignees && task.group_assignees.length > 0 ? (
-              <div className="space-y-1.5 max-h-64 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
+              <div className="space-y-1.5 max-h-64 overflow-y-auto overscroll-y-contain pr-1 dashboard-scroll">
                 <p className="text-[10px] font-bold text-slate-500">
                   Assigned to {task.group_assignees.length} people
                 </p>
@@ -2059,7 +2181,7 @@ export function TaskDetailPage() {
                 <span className="text-[10px] font-extrabold uppercase text-slate-400 tracking-wider">
                   Currently Being Worked On By
                 </span>
-                <div className="space-y-1.5 max-h-64 overflow-y-auto overscroll-contain pr-1 dashboard-scroll">
+                <div className="space-y-1.5 max-h-64 overflow-y-auto overscroll-y-contain pr-1 dashboard-scroll">
                   {task.delegated_to.map((d) => (
                     <Link
                       key={d.task_id}
@@ -2138,8 +2260,11 @@ export function TaskDetailPage() {
                     className="flex items-center justify-between p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-xs cursor-pointer transition-colors block text-inherit group"
                   >
                     <span className="font-semibold text-slate-800 group-hover:text-indigo-600 truncate pr-2">{bt.title}</span>
-                    <span className="text-[10px] font-bold font-mono px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-md shrink-0">
-                      {bt.status}
+                    <span className="flex items-center gap-2 shrink-0">
+                      <AssigneeTag name={bt.assigned_to_name} />
+                      <span className="text-[10px] font-bold font-mono px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-md shrink-0">
+                        {bt.status}
+                      </span>
                     </span>
                   </Link>
                 ))}

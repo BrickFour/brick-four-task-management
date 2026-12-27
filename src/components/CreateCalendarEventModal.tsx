@@ -427,7 +427,7 @@ export const CreateCalendarEventModal: React.FC<CreateCalendarEventModalProps> =
               <option value="">-- No linked task --</option>
               {safeTasksData.map((t) => (
                 <option key={t.id} value={t.id}>
-                  [{t.status}] {t.title}
+                  [{t.status}] {t.title}{t.assigned_to_name ? ` — ${t.assigned_to_name}` : ''}
                 </option>
               ))}
             </select>

@@ -28,6 +28,7 @@ import { authenticate } from './src/middleware/auth';
 import { tasksStore, NotificationItem } from './src/db/tasksStore';
 import { todosStore } from './src/db/todosStore';
 import { attachmentsStore, AttachmentRecord, UPLOADS_DIR } from './src/db/attachmentsStore';
+import { getAncestorIds, isFilePassedDown } from './src/utils/attachmentSharing';
 import { dbStore } from './src/db/prisma';
 import {
   canViewTask,
@@ -71,6 +72,7 @@ import {
   fetchAttachmentsByTasksFromMongo,
   fetchAttachmentByIdFromMongo,
   persistDeleteAttachment,
+  persistAttachmentHidden,
 } from './src/db/mongodb';
 import { sendPushToUser } from './src/utils/push';
 
@@ -1004,6 +1006,7 @@ export function createApp() {
                 blocking_tasks: blockingChildren.map((c) => ({
                   id: c.id,
                   title: c.title,
+                  assigned_to_name: dbStore.users.get(c.assigned_to_id)?.name || c.assigned_to_id,
                   status: c.status,
                 })),
               },
@@ -2060,6 +2063,96 @@ export function createApp() {
     res.json(sendSuccess(attachments));
   });
 
+  // Loads the tasks above this one into memory when this instance doesn't have them yet.
+  const hydrateAncestors = async (task: Task) => {
+    const seen = new Set<string>();
+    let parentId = task.parent_task_id;
+    while (parentId && !seen.has(parentId)) {
+      seen.add(parentId);
+      const parent: Task | null | undefined = await tasksStore.getTaskOrHydrate(parentId);
+      parentId = parent?.parent_task_id;
+    }
+  };
+
+  // Current records (MongoDB first: another instance may have changed or deleted a file).
+  const loadAttachments = async (taskIds: string[]): Promise<AttachmentRecord[]> =>
+    (await fetchAttachmentsByTasksFromMongo(taskIds)) ?? taskIds.flatMap((tid) => attachmentsStore.getByTask(tid));
+
+  // GET /api/v1/tasks/:taskId/parent-attachments — files from the tasks above this one, so a
+  // delegated person gets every document unless someone in the chain removed it for them.
+  apiRouter.get('/tasks/:taskId/parent-attachments', async (req, res, next) => {
+    try {
+      const task = tasksStore.tasks.get(req.params.taskId);
+      if (!task || task.is_deleted) {
+        return next(AppError.notFound(`Task with ID ${req.params.taskId} not found`));
+      }
+      const currentUser = req.fullUser || dbStore.users.get(req.user?.id || '');
+      if (!currentUser) return next(AppError.unauthorized('Authentication required'));
+      await hydrateAncestors(task);
+      if (!canViewTask(currentUser, task, { allUsers: Array.from(dbStore.users.values()), getTask })) {
+        return next(AppError.forbidden('You do not have permission to view this task'));
+      }
+      const records = await loadAttachments(getAncestorIds(task, getTask));
+      res.json(
+        sendSuccess(
+          records.filter((a) => isFilePassedDown(a, task, getTask)).map((a) => ({ ...a, via_task_id: task.id }))
+        )
+      );
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/v1/attachments/:id/subtask-visibility { task_id, hidden } — remove a file for
+  // everyone below task_id, or give it back. The file itself is not deleted.
+  apiRouter.post('/attachments/:id/subtask-visibility', async (req, res, next) => {
+    try {
+      const { task_id, hidden } = req.body || {};
+      if (typeof task_id !== 'string' || typeof hidden !== 'boolean') {
+        return next(AppError.badRequest('task_id and hidden are required'));
+      }
+      const task = await tasksStore.getTaskOrHydrate(task_id);
+      if (!task || task.is_deleted) return next(AppError.notFound('Task not found'));
+      const currentUser = req.fullUser || dbStore.users.get(req.user?.id || '');
+      if (!currentUser) return next(AppError.unauthorized('Authentication required'));
+      if (
+        currentUser.role !== 'ADMIN' &&
+        currentUser.id !== task.assigned_to_id &&
+        currentUser.id !== task.created_by_id
+      ) {
+        return next(AppError.forbidden('Only the assigner or assignee can change who gets this file'));
+      }
+      await hydrateAncestors(task);
+      const att = (await loadAttachments([task.id, ...getAncestorIds(task, getTask)])).find(
+        (a) => a.id === req.params.id
+      );
+      if (!att || (att.task_id !== task.id && !isFilePassedDown(att, task, getTask))) {
+        return next(AppError.notFound('Attachment not found on this task'));
+      }
+
+      await persistAttachmentHidden(att.id, task.id, hidden);
+      const others = (att.hidden_for_task_ids || []).filter((tid) => tid !== task.id);
+      const hidden_for_task_ids = hidden ? [...others, task.id] : others;
+      const cached = attachmentsStore.getById(att.id);
+      if (cached) cached.hidden_for_task_ids = hidden_for_task_ids;
+
+      tasksStore.activityLogs.unshift({
+        id: 'act-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+        task_id: task.id,
+        task_title: task.title,
+        user_id: currentUser.id,
+        user_name: currentUser.name || 'User',
+        action: hidden ? 'ATTACHMENT_REMOVED_FROM_SUBTASKS' : 'ATTACHMENT_SHARED_WITH_SUBTASKS',
+        field_name: 'attachments',
+        new_value: att.file_name,
+        created_at: new Date().toISOString(),
+      });
+      res.json(sendSuccess({ id: att.id, hidden_for_task_ids }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // GET /api/v1/tasks/:taskId/subtask-attachments — files uploaded in this task's subtasks
   // (any depth). A group task's assignees each work in their own copy, so the person who
   // assigned it would otherwise never see the files they upload.
@@ -2144,7 +2237,20 @@ export function createApp() {
     } as any;
 
     if (!canViewTask(currentUser, task, { allUsers, getTask })) {
-      return next(AppError.forbidden('You do not have permission to view or download attachments for this task'));
+      // Not their task, but the file may be passed down to a subtask they can see. Checked
+      // against the current record, so a removed or deleted file stops opening immediately.
+      const via = typeof req.query.via === 'string' ? await tasksStore.getTaskOrHydrate(req.query.via) : undefined;
+      if (via && !via.is_deleted) await hydrateAncestors(via);
+      const current = via ? (await loadAttachments([att.task_id])).find((a) => a.id === att!.id) : undefined;
+      const allowed =
+        via &&
+        !via.is_deleted &&
+        current &&
+        canViewTask(currentUser, via, { allUsers, getTask }) &&
+        isFilePassedDown(current, via, getTask);
+      if (!allowed) {
+        return next(AppError.forbidden('You do not have permission to view or download attachments for this task'));
+      }
     }
 
     const filePath = path.join(UPLOADS_DIR, att.file_key);

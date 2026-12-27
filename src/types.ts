@@ -206,6 +206,10 @@ export interface AttachmentRecord {
   context: 'SUBMISSION' | 'REFERENCE';
   submission_round: number;
   created_at: string;
+  /** Tasks whose subtasks must not get this file (see utils/attachmentSharing). */
+  hidden_for_task_ids?: string[];
+  /** Set on files passed down from a task above: the subtask they are being viewed from. */
+  via_task_id?: string;
 }
 
 export interface RecurrenceRule {

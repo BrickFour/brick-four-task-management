@@ -729,6 +729,15 @@ export async function fetchAttachmentByIdFromMongo(
   }
 }
 
+// Atomic per-task add/remove, so two people changing the same file don't undo each other.
+export async function persistAttachmentHidden(attachmentId: string, taskId: string, hidden: boolean): Promise<void> {
+  if (!isConnected || !attachmentsCol) return;
+  await attachmentsCol.updateOne(
+    { id: attachmentId },
+    hidden ? { $addToSet: { hidden_for_task_ids: taskId } } : { $pull: { hidden_for_task_ids: taskId } as any }
+  );
+}
+
 export async function persistDeleteAttachment(attachmentId: string): Promise<void> {
   if (!isConnected || !attachmentsCol) return;
   try {

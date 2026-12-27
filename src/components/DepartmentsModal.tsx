@@ -77,7 +77,7 @@ export function DepartmentsModal({ onClose }: { onClose: () => void }) {
           </button>
         </form>
 
-        <div className="px-5 pb-5 overflow-y-auto overscroll-contain dashboard-scroll space-y-1.5">
+        <div className="px-5 pb-5 overflow-y-auto overscroll-y-contain dashboard-scroll space-y-1.5">
           {isLoading ? (
             <p className="text-xs text-slate-400 py-4 text-center">Loading departments...</p>
           ) : departments.length === 0 ? (

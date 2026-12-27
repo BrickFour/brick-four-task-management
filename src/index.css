@@ -129,6 +129,8 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Scrolling lists: use overscroll-y-contain, not overscroll-contain. Containing the x axis
+   blocks the browser's two-finger touchpad swipe (back / forward). */
 /* Slim scrollbar for scrolling lists inside dashboard cards */
 .dashboard-scroll {
   scrollbar-width: thin;

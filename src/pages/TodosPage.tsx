@@ -1104,7 +1104,7 @@ export function TodosPage() {
                 <option value="">(None)</option>
                 {assignedTasks.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.title}
+                    {t.title}{t.assigned_to_name ? ` — ${t.assigned_to_name}` : ''}
                   </option>
                 ))}
               </select>
